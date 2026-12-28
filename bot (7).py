@@ -1,0 +1,522 @@
+import os, re, json, time, math, html, sqlite3, threading
+import urllib.request, urllib.parse, urllib.error
+from datetime import datetime, timezone, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+TOKEN = os.environ["BOT_TOKEN"]
+API_KEY = os.environ["API_KEY"]
+API_URL = os.getenv("API_URL", "https://smmsb.uz/ArgoServiceBot/api/v2")
+ADMIN = int(os.getenv("ADMIN_ID", "8585172516"))
+TEST = os.getenv("TEST_MODE", "false").lower() == "true"   # true qilinsa API'ga buyurtma yuborilmaydi
+TZ = timezone(timedelta(hours=5))
+esc = html.escape
+
+db = sqlite3.connect(os.getenv("DB_PATH", "bot.db"), check_same_thread=False, isolation_level=None)
+db.row_factory = sqlite3.Row
+lock = threading.RLock()
+
+def q(sql, *a):
+    with lock:
+        c = db.execute(sql, a)
+        return c.fetchall() if c.description else c
+
+def one(sql, *a):
+    r = q(sql, *a)
+    return r[0] if r else None
+
+for s in """users(id INTEGER PRIMARY KEY, username TEXT, bal INTEGER DEFAULT 0)
+kv(k TEXT PRIMARY KEY, v TEXT)
+cats(id INTEGER PRIMARY KEY, name TEXT UNIQUE)
+services(id INTEGER PRIMARY KEY, cat INTEGER, name TEXT, mn INTEGER, mx INTEGER, price REAL, active INTEGER)
+orders(id INTEGER PRIMARY KEY, user INTEGER, sid INTEGER, name TEXT, link TEXT, qty INTEGER, cost INTEGER, ext TEXT, status TEXT, date TEXT)
+pays(id INTEGER PRIMARY KEY, user INTEGER, method TEXT, amount INTEGER, status TEXT, date TEXT)
+chans(chat TEXT PRIMARY KEY, link TEXT, req INTEGER)
+reqs(chat TEXT, user INTEGER, UNIQUE(chat,user))""".split("\n"):
+    q("CREATE TABLE IF NOT EXISTS " + s)
+
+def get(k, d=None):
+    r = one("SELECT v FROM kv WHERE k=?", k)
+    return json.loads(r["v"]) if r else d
+
+def put(k, v):
+    q("INSERT OR REPLACE INTO kv VALUES(?,?)", k, json.dumps(v))
+
+def now():
+    return datetime.now(TZ).strftime("%d.%m.%Y %H:%M")
+
+# ---------- Telegram va SMM API ----------
+def tg(method, **p):
+    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}",
+        json.dumps(p).encode(), {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=70) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        res = json.load(e)
+    except Exception as e:
+        res = {"ok": False, "description": str(e)}
+    print(method, res.get("description"))
+    return res
+
+def api(action, **p):
+    data = urllib.parse.urlencode({"key": API_KEY, "action": action, **p}).encode()
+    req = urllib.request.Request(API_URL, data, {"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        return json.load(r)
+
+def sync():
+    items = api("services")
+    if not isinstance(items, list):
+        raise ValueError(str(items)[:200])
+    with lock:
+        q("UPDATE services SET active=0")
+        for x in items:
+            # monetizatsiya ko'rishlari qo'shilmaydi (reklama beruvchilarni aldash)
+            if "monetiz" in (x["category"] + x["name"]).lower():
+                continue
+            q("INSERT OR IGNORE INTO cats(name) VALUES(?)", x["category"])
+            cid = one("SELECT id FROM cats WHERE name=?", x["category"])["id"]
+            sid = int(x["service"])
+            q("INSERT OR IGNORE INTO services(id) VALUES(?)", sid)
+            name = " ".join(x["name"].split())
+            q("UPDATE services SET cat=?,name=?,mn=?,mx=?,active=1 WHERE id=?",
+              cid, name, int(x["min"]), int(x["max"]), sid)
+    return len(items)
+
+# ---------- Tahrirlanadigan tugma va xabarlar ----------
+BTN = {"services": "🛍 Xizmatlar", "topup": "💰 Hisobni to‘ldirish", "balance": "👤 Hisobim",
+       "orders": "📦 Buyurtmalarim", "nft": "🎁 NFT Gift Market", "wallet": "👛 TG Hamyon",
+       "proof": "✅ Isbot kanal", "tg": "✈️ Telegram", "ig": "📸 Instagram", "tt": "🎵 TikTok",
+       "yt": "▶️ YouTube", "uz": "🇺🇿 Uzbek xizmatlar", "free": "🔥 Tekin xizmatlar",
+       "card": "💳 Karta orqali to‘ldirish", "gift": "🎁 Gift orqali to‘ldirish",
+       "copy": "📋 Kartani nusxalash", "paid": "✅ To‘lov qildim", "gifted": "🎁 Gift tashladim",
+       "confirm": "✅ Tasdiqlash", "check": "✅ Tekshirish", "gobot": "🚀 Botga o‘tish", "back": "⬅️ Orqaga"}
+MSG = {
+    "start": "🍊 <b>Apelsin SMM</b> botiga xush kelibsiz!\n\n👇 Kerakli bo‘limni tanlang:",
+    "services": "🛍 Platformani tanlang:", "cats": "📂 Bo‘limni tanlang:", "list": "📋 Xizmatni tanlang:",
+    "service": "📌 <b>{name}</b>\n\n💵 1000 ta: {price}\n⬇️ Minimal: {min}\n⬆️ Maksimal: {max}\n\n🔗 Havolani yuboring:",
+    "noprice": "⏳ Bu xizmatga hali narx qo‘yilmagan.",
+    "qty": "🔢 Miqdorni yozing ({min} – {max}):",
+    "confirm": "🧾 <b>{name}</b>\n🔗 {link}\n🔢 {qty} ta\n💵 {price}",
+    "badnum": "⚠️ To‘g‘ri son kiriting.", "nomoney": "❌ Hisobingizda mablag‘ yetarli emas.",
+    "accepted": "✅ Buyurtma #{id} qabul qilindi!", "failed": "❌ Buyurtma bajarilmadi, pul qaytarildi.",
+    "done": "🎉 Buyurtma #{id} bajarildi!",
+    "balance": "👤 ID: <code>{id}</code>\n💰 Balans: {bal}", "noorders": "📭 Buyurtmalar yo‘q.",
+    "topup": "💰 To‘lov usulini tanlang:",
+    "card": "💳 Karta raqami:\n<code>{card}</code>\n\nPul o‘tkazib, pastdagi tugmani bosing.",
+    "gift": "🎁 Gift narxlari:\n\n{gifts}\n\nShu narxlarda giftni @apelsinsmm_relayer ga yuboring.",
+    "amount": "💵 Miqdor qancha? (so‘mda yozing)", "shot": "📸 Skrinshot tashlang:",
+    "wait": "⏳ So‘rovingiz adminga yuborildi.", "approved": "✅ Hisobingizga {sum} qo‘shildi!",
+    "rejected": "❌ To‘lov rad etildi.", "soon": "⏳ Hali qo‘shilmagan",
+    "sub": "🔔 Botdan foydalanish uchun kanallarga obuna bo‘ling:",
+    "proof": "👤 <b>Buyurtma beruvchi:</b> {user}\n📦 <b>Buyurtma:</b> {order}\n✅ <b>Holati:</b> bajarilgan\n💵 <b>Narxi:</b> {price}\n📅 <b>Sana:</b> {date}",
+}
+
+def text(key, **kw):
+    s = get("m:" + key, MSG[key])
+    for k, v in kw.items():
+        s = s.replace("{%s}" % k, str(v))
+    return s
+
+def money(v):
+    return f"{int(v):,}".replace(",", " ") + " so‘m"
+
+# style: success=yashil, primary=ko'k, danger=qizil, None=rangsiz
+def btn(label, style=None, data=None, **extra):
+    b = {"text": label[:60], **extra}
+    if data: b["callback_data"] = data
+    if style: b["style"] = style
+    return b
+
+def B(key, style=None, data=None, **extra):
+    v = get("b:" + key, {"text": BTN[key]})
+    if v.get("icon"): extra["icon_custom_emoji_id"] = v["icon"]
+    return btn(v["text"], style, data, **extra)
+
+def on(key):
+    return key not in get("off", [])
+
+def send(chat, s, rows=None, **p):
+    if rows is not None: p["reply_markup"] = {"inline_keyboard": rows}
+    return tg("sendMessage", chat_id=chat, text=s, parse_mode="HTML",
+              link_preview_options={"is_disabled": True}, **p)
+
+def to_html(s, ents):
+    """Admin yuborgan matnni (premium emoji bilan) HTML'ga aylantiradi."""
+    raw = s.encode("utf-16-le")
+    opens, closes = {}, {}
+    tags = {"bold": "b", "italic": "i", "underline": "u", "strikethrough": "s", "code": "code",
+            "pre": "pre", "blockquote": "blockquote", "spoiler": "tg-spoiler"}
+    for e in sorted(ents, key=lambda e: (e["offset"], -e["length"])):
+        t = e["type"]
+        if t == "custom_emoji": o, c = f'<tg-emoji emoji-id="{e["custom_emoji_id"]}">', "</tg-emoji>"
+        elif t == "text_link": o, c = f'<a href="{esc(e["url"])}">', "</a>"
+        elif t in tags: o, c = f"<{tags[t]}>", f"</{tags[t]}>"
+        else: continue
+        opens.setdefault(e["offset"], []).append(o)
+        closes.setdefault(e["offset"] + e["length"], []).insert(0, c)
+    out, pos = "", 0
+    for p in sorted(set(opens) | set(closes)):
+        out += esc(raw[pos*2:p*2].decode("utf-16-le"), quote=False)
+        out += "".join(closes.get(p, [])) + "".join(opens.get(p, []))
+        pos = p
+    return out + esc(raw[pos*2:].decode("utf-16-le"), quote=False)
+
+# ---------- Menyular ----------
+PLATFORMS = {"tg": "primary", "ig": "danger", "tt": None, "yt": "danger", "uz": None, "free": "primary"}
+
+def platform(name):
+    n = name.lower()
+    if "tekin" in n: return "free"
+    if "uzbek xizmat" in n: return "uz"
+    for key, word in (("ig", "insta"), ("tt", "tiktok"), ("yt", "youtube")):
+        if word in n: return key
+    return "tg"
+
+def pairs(buttons):
+    return [buttons[i:i+2] for i in range(0, len(buttons), 2)]
+
+def main_menu(uid):
+    items = [B(k, "success", k) for k in ("services", "topup", "balance", "orders", "nft", "wallet") if on(k)]
+    link = get("proof_link")
+    if on("proof"):
+        items.append(B("proof", "success", url=link) if link else B("proof", "success", "proof"))
+    send(uid, text("start"), pairs(items))
+
+def missing(uid):
+    out = []
+    for c in q("SELECT * FROM chans"):
+        r = tg("getChatMember", chat_id=c["chat"], user_id=uid)
+        if r.get("ok") and r["result"]["status"] in ("member", "administrator", "creator"): continue
+        if c["req"] and one("SELECT 1 FROM reqs WHERE chat=? AND user=?", c["chat"], uid): continue
+        out.append(c)
+    return out
+
+def subscribed(uid):
+    need = missing(uid) if uid != ADMIN else []
+    if need:
+        rows = [[btn(f"📢 Kanal {i}", "primary", url=c["link"])] for i, c in enumerate(need, 1)]
+        send(uid, text("sub"), rows + [[B("check", "primary", "check")]])
+    return not need
+
+# ---------- Admin ----------
+def admin_menu():
+    items = [("🔤 Tugma matnlari", "a:btns"), ("📝 Bot xabarlari", "a:msgs"),
+             ("💵 Narx qo‘yish", "a:price"), ("🔄 API’dan yangilash", "a:sync"),
+             ("📢 Majburiy obuna", "a:sub:0"), ("🔐 Zayavkali obuna", "a:sub:1"),
+             ("🗑 Kanal o‘chirish", "a:chans"), ("✅ Isbot kanal", "a:proof"),
+             ("💳 Karta raqami", "a:card"), ("🎁 Gift narxlari", "a:gifts"),
+             ("📨 Xabar yuborish", "a:cast"), ("🔘 Tugmalar on/off", "a:toggle"),
+             ("🧾 Tasdiqlangan pullar", "a:history"), ("📊 Statistika", "a:stats"),
+             ("🏆 Eng faol haridor", "a:top")]
+    send(ADMIN, "⚙️ <b>Admin panel</b>" + (" (TEST rejim)" if TEST else ""),
+         pairs([btn(t, "primary", d) for t, d in items]))
+
+state = {}
+
+def ask(uid, prompt, *st):
+    state[uid] = st
+    send(uid, prompt, [[B("back", None, "home")]])
+
+def broadcast(chat, mid):
+    ok = 0
+    for u in q("SELECT id FROM users"):
+        ok += bool(tg("copyMessage", chat_id=u["id"], from_chat_id=chat, message_id=mid).get("ok"))
+        time.sleep(0.05)
+    send(ADMIN, f"📨 Yuborildi: {ok}")
+
+def admin_cb(d):
+    p = d.split(":")
+    a = p[1]
+    if a == "btns":
+        send(ADMIN, "Qaysi tugma?", pairs([btn(get("b:"+k, {"text": v})["text"], "primary", "a:eb:"+k) for k, v in BTN.items()]))
+    elif a == "msgs":
+        send(ADMIN, "Qaysi xabar?", pairs([btn(k, "primary", "a:em:"+k) for k in MSG]))
+    elif a == "eb":
+        ask(ADMIN, "Yangi tugma matnini yuboring (premium emoji mumkin):", "btn", p[2])
+    elif a == "em":
+        send(ADMIN, "Hozirgi ko‘rinishi:\n\n" + text(p[2]))
+        ask(ADMIN, "Yangi matnni yuboring. {qavsdagi} so‘zlarni saqlang:\n<code>" + esc(" ".join(re.findall(r"\{\w+\}", MSG[p[2]])) or "yo‘q") + "</code>", "msg", p[2])
+    elif a == "price":
+        ask(ADMIN, "Har qatorga: <code>xizmat_ID narx</code> (1000 tasi, so‘mda)\nMasalan:\n117 15000\n188 9000\n\nID lar xizmat tugmasida ko‘rinadi.", "price")
+    elif a == "sync":
+        try: send(ADMIN, f"✅ API’dan {sync()} ta xizmat olindi.")
+        except Exception as e: send(ADMIN, "❌ API xatosi: " + esc(str(e)))
+    elif a == "sub":
+        ask(ADMIN, "Botni kanalga admin qiling, so‘ng kanalni yuboring:\n@username yoki -100... ID", "chan", int(p[2]))
+    elif a == "chans":
+        send(ADMIN, "O‘chirish uchun bosing:", [[btn(c["chat"], "danger", "a:del:"+c["chat"])] for c in q("SELECT * FROM chans")])
+    elif a == "del":
+        q("DELETE FROM chans WHERE chat=?", p[2]); send(ADMIN, "🗑 O‘chirildi")
+    elif a == "proof": ask(ADMIN, "Botni isbot kanalga admin qiling va @username yuboring:", "proof")
+    elif a == "card": ask(ADMIN, "Karta raqamini yuboring:", "card")
+    elif a == "gifts": ask(ADMIN, "Gift narxlari ro‘yxatini to‘liq yuboring:", "gifts")
+    elif a == "cast": ask(ADMIN, "Hammaga yuboriladigan xabarni yuboring:", "cast")
+    elif a == "toggle":
+        if len(p) > 2:
+            off = set(get("off", [])); off ^= {p[2]}; put("off", list(off))
+        keys = ["services","topup","balance","orders","nft","wallet","proof","card","gift", *PLATFORMS]
+        send(ADMIN, "Bosib yoqing / o‘chiring:", pairs([btn(("✅ " if on(k) else "❌ ") + BTN[k], "primary", "a:toggle:"+k) for k in keys]))
+    elif a == "history":
+        rows = q("SELECT * FROM pays WHERE status='ok' ORDER BY id DESC LIMIT 30")
+        send(ADMIN, "\n".join(f"#{r['id']} | <code>{r['user']}</code> | {r['method']} | {money(r['amount'])} | {r['date']}" for r in rows) or "Bo‘sh")
+    elif a == "stats":
+        s = one("""SELECT (SELECT COUNT(*) FROM users) u, (SELECT COUNT(*) FROM orders) o,
+            (SELECT COUNT(*) FROM orders WHERE status='Completed') d,
+            (SELECT COALESCE(SUM(amount),0) FROM pays WHERE status='ok') p""")
+        send(ADMIN, f"📊 Foydalanuvchilar: {s['u']}\n📦 Buyurtmalar: {s['o']}\n✅ Bajarilgan: {s['d']}\n💰 Tasdiqlangan: {money(s['p'])}")
+    elif a == "top":
+        rows = q("""SELECT user, COUNT(*) n, SUM(cost) s FROM orders WHERE status NOT IN ('Canceled','Error')
+            GROUP BY user ORDER BY s DESC LIMIT 10""")
+        send(ADMIN, "🏆 Eng faol haridorlar:\n" + "\n".join(f"{i}. <code>{r['user']}</code> — {r['n']} ta, {money(r['s'])}" for i, r in enumerate(rows, 1)))
+    elif a in ("ok", "no"):
+        pay = one("SELECT * FROM pays WHERE id=?", int(p[2]))
+        new = "ok" if a == "ok" else "no"
+        if q("UPDATE pays SET status=? WHERE id=? AND status='wait'", new, pay["id"]).rowcount:
+            if a == "ok":
+                q("UPDATE users SET bal=bal+? WHERE id=?", pay["amount"], pay["user"])
+                send(pay["user"], text("approved", sum=money(pay["amount"])))
+            else: send(pay["user"], text("rejected"))
+            send(ADMIN, f"#{pay['id']}: " + ("✅ tasdiqlandi" if a == "ok" else "❌ rad etildi"))
+    elif a == "amt":
+        ask(ADMIN, "To‘g‘ri summani yozing:", "amt", int(p[2]))
+
+# ---------- Kiritilgan matnlar ----------
+def on_input(uid, m):
+    st = state[uid]; kind = st[0]
+    s = (m.get("text") or "").strip()
+    ents = m.get("entities", [])
+    num = int(s.replace(" ", "")) if re.fullmatch(r"\d[\d ]{0,11}", s) else 0
+
+    if kind == "link":
+        if not s or len(s) > 300: return
+        sv = one("SELECT * FROM services WHERE id=?", st[1])
+        return ask(uid, text("qty", min=sv["mn"], max=sv["mx"]), "qty", st[1], s)
+    if kind == "qty":
+        sv = one("SELECT * FROM services WHERE id=?", st[1])
+        if not sv["mn"] <= num <= sv["mx"] or sv["price"] is None:
+            return send(uid, text("badnum"))
+        cost = math.ceil(sv["price"] * num / 1000)
+        state[uid] = ("confirm", st[1], st[2], num, cost)
+        return send(uid, text("confirm", name=esc(sv["name"]), link=esc(st[2]), qty=num, price=money(cost)),
+                    [[B("confirm", "success", "confirm")], [B("back", "success", "home")]])
+    if kind == "amount":
+        if not num: return send(uid, text("badnum"))
+        return ask(uid, text("shot"), "shot", st[1], num)
+    if kind == "shot":
+        photo = m.get("photo")
+        if not photo: return send(uid, text("shot"))
+        pid = q("INSERT INTO pays(user,method,amount,status,date) VALUES(?,?,?,'wait',?)", uid, st[1], st[2], now()).lastrowid
+        state.pop(uid)
+        tg("sendPhoto", chat_id=ADMIN, photo=photo[-1]["file_id"], parse_mode="HTML",
+           caption=f"💰 To‘lov #{pid}\n👤 <code>{uid}</code> @{m['from'].get('username','-')}\n{st[1]}: {money(st[2])}",
+           reply_markup={"inline_keyboard": [[btn("✅ Tasdiqlash", "primary", f"a:ok:{pid}"), btn("❌ Rad etish", "primary", f"a:no:{pid}")],
+                                             [btn("✏️ Summani o‘zgartirish", "primary", f"a:amt:{pid}")]]})
+        return send(uid, text("wait"))
+
+    if uid != ADMIN: return
+    if kind == "cast":
+        state.pop(uid)
+        return threading.Thread(target=broadcast, args=(uid, m["message_id"]), daemon=True).start()
+    if not s: return send(uid, "Matn yuboring.")
+    if kind == "btn":
+        v = {"text": s}
+        e = next((e for e in ents if e["type"] == "custom_emoji"), None)
+        if e:  # premium emoji tugma ikonkasiga aylanadi
+            raw = m["text"].encode("utf-16-le")
+            rest = raw[:e["offset"]*2] + raw[(e["offset"]+e["length"])*2:]
+            v = {"text": rest.decode("utf-16-le").strip() or "•", "icon": e["custom_emoji_id"]}
+        put("b:" + st[1], v)
+    elif kind == "msg":
+        lead = len(m["text"]) - len(m["text"].lstrip())
+        new = to_html(m["text"], ents) if not lead else to_html(m["text"], ents).strip()
+        if not send(uid, new).get("ok"): return send(uid, "❌ Matnda xato, saqlanmadi.")
+        put("m:" + st[1], new)
+    elif kind == "price":
+        n = 0
+        for line in s.splitlines():
+            x = re.fullmatch(r"\s*(\d+)\s+(\d+(?:\.\d+)?)\s*", line)
+            if x: n += q("UPDATE services SET price=? WHERE id=?", float(x[2]), int(x[1])).rowcount
+        send(uid, f"{n} ta xizmatga narx qo‘yildi.")
+    elif kind in ("chan", "proof"):
+        r = tg("getChat", chat_id=s)
+        if not r.get("ok"): return send(uid, "❌ Kanal topilmadi.")
+        chat = str(r["result"]["id"]); name = r["result"].get("username")
+        req = st[1] if kind == "chan" else 0
+        link = f"https://t.me/{name}" if name and not req else None
+        if not link:
+            inv = tg("createChatInviteLink", chat_id=chat, creates_join_request=bool(req))
+            if not inv.get("ok"): return send(uid, "❌ Botni kanalga admin qiling.")
+            link = inv["result"]["invite_link"]
+        if kind == "chan": q("INSERT OR REPLACE INTO chans VALUES(?,?,?)", chat, link, req)
+        else: put("proof_chat", chat); put("proof_link", link)
+    elif kind == "card": put("card", s)
+    elif kind == "gifts": put("gifts", to_html(m["text"], ents))
+    elif kind == "amt":
+        if not num: return send(uid, text("badnum"))
+        q("UPDATE pays SET amount=? WHERE id=? AND status='wait'", num, st[1])
+        state.pop(uid)
+        return send(uid, f"To‘lov #{st[1]}: {money(num)}",
+                    [[btn("✅ Tasdiqlash", "primary", f"a:ok:{st[1]}"), btn("❌ Rad etish", "primary", f"a:no:{st[1]}")]])
+    state.pop(uid)
+    send(uid, "✅ Saqlandi.")
+
+# ---------- Foydalanuvchi tugmalari ----------
+def place_order(uid):
+    st = state.get(uid)
+    if not st or st[0] != "confirm": return
+    state.pop(uid)
+    _, sid, link, qty, cost = st
+    sv = one("SELECT * FROM services WHERE id=?", sid)
+    if not q("UPDATE users SET bal=bal-? WHERE id=? AND bal>=?", cost, uid, cost).rowcount:
+        return send(uid, text("nomoney"), [[B("topup", "success", "topup")]])
+    oid = q("INSERT INTO orders(user,sid,name,link,qty,cost,status,date) VALUES(?,?,?,?,?,?,'New',?)",
+            uid, sid, sv["name"], link, qty, cost, now()).lastrowid
+    try:
+        r = {"order": "TEST"} if TEST else api("add", service=sid, link=link, quantity=qty)
+    except Exception as e:  # buyurtma ketgan bo'lishi mumkin, pul avtomatik qaytarilmaydi
+        q("UPDATE orders SET status='Unknown' WHERE id=?", oid)
+        send(ADMIN, f"⚠️ #{oid}: API javob bermadi, panelda tekshiring. {esc(str(e))}")
+        return send(uid, text("accepted", id=oid))
+    if not r.get("order"):
+        q("UPDATE orders SET status='Error' WHERE id=?", oid)
+        q("UPDATE users SET bal=bal+? WHERE id=?", cost, uid)
+        send(ADMIN, f"API xatosi #{oid}: {esc(str(r))}")
+        return send(uid, text("failed"))
+    q("UPDATE orders SET ext=? WHERE id=?", str(r["order"]), oid)
+    send(uid, text("accepted", id=oid))
+
+def on_cb(c):
+    uid, d = c["from"]["id"], c["data"]
+    key = d if d in BTN else None
+    if d in ("nft", "wallet") or (d == "proof"):
+        return tg("answerCallbackQuery", callback_query_id=c["id"], text=re.sub("<[^>]+>", "", text("soon")), show_alert=True)
+    tg("answerCallbackQuery", callback_query_id=c["id"])
+    if d.startswith("a:"):
+        if uid == ADMIN: state.pop(uid, None); admin_cb(d)
+        return
+    if not subscribed(uid) or (key and not on(key)): return
+    p = d.split(":")
+    if d != "confirm": state.pop(uid, None)
+    if d in ("home", "check"): main_menu(uid)
+    elif d == "confirm": place_order(uid)
+    elif d == "services":
+        items = [B(k, st, "p:"+k) for k, st in PLATFORMS.items() if on(k)]
+        send(uid, text("services"), pairs(items) + [[B("back", "primary", "home")]])
+    elif p[0] == "p" and on(p[1]):
+        st = PLATFORMS[p[1]]
+        cats = q("SELECT DISTINCT c.id,c.name FROM cats c JOIN services s ON s.cat=c.id WHERE s.active=1 ORDER BY c.id")
+        rows = [[btn(x["name"], st, f"c:{x['id']}:0")] for x in cats if platform(x["name"]) == p[1]]
+        send(uid, text("cats"), rows + [[B("back", st, "services")]])
+    elif p[0] == "c":
+        cat = one("SELECT * FROM cats WHERE id=?", int(p[1])); plat = platform(cat["name"])
+        st, page = PLATFORMS[plat], int(p[2])
+        sv = q("SELECT * FROM services WHERE cat=? AND active=1 ORDER BY id", cat["id"])
+        rows = []
+        for x in sv[page*8:page*8+8]:
+            price = f" — {money(x['price'])}" if x["price"] is not None else ""
+            rows.append([btn(f"{x['id']}. {x['name']}{price}", st, f"s:{x['id']}")])
+        nav = []
+        if page: nav.append(btn("◀️", st, f"c:{cat['id']}:{page-1}"))
+        if len(sv) > (page+1)*8: nav.append(btn("▶️", st, f"c:{cat['id']}:{page+1}"))
+        send(uid, text("list"), rows + ([nav] if nav else []) + [[B("back", st, "p:"+plat)]])
+    elif p[0] == "s":
+        x = one("SELECT * FROM services WHERE id=? AND active=1", int(p[1]))
+        if not x: return
+        if x["price"] is None: return send(uid, text("noprice"))
+        ask(uid, text("service", name=esc(x["name"]), price=money(x["price"]), min=x["mn"], max=x["mx"]), "link", x["id"])
+    elif d == "balance":
+        bal = one("SELECT bal FROM users WHERE id=?", uid)["bal"]
+        send(uid, text("balance", id=uid, bal=money(bal)), [[B("topup", "success", "topup")], [B("back", "success", "home")]])
+    elif d == "orders":
+        rows = q("SELECT * FROM orders WHERE user=? ORDER BY id DESC LIMIT 10", uid)
+        s = "\n\n".join(f"#{r['id']} {esc(r['name'])}\n{r['qty']} ta | {money(r['cost'])} | {r['status']}" for r in rows)
+        send(uid, s or text("noorders"), [[B("back", "success", "home")]])
+    elif d == "topup":
+        rows = [[B(k, "success", k)] for k in ("card", "gift") if on(k)]
+        send(uid, text("topup"), rows + [[B("back", "success", "home")]])
+    elif d == "card":
+        card = get("card", "")
+        rows = [[B("copy", "success", copy_text={"text": card})], [B("paid", "success", "pay:Karta")]] if card else []
+        send(uid, text("card", card=esc(card or "hali kiritilmagan")), rows + [[B("back", "success", "topup")]])
+    elif d == "gift":
+        gifts = get("gifts", "🧸 Ayiqcha — 2500\n❤️ Yurakcha — 2500")
+        send(uid, text("gift", gifts=gifts), [[B("gifted", "primary", "pay:Gift")], [B("back", "primary", "topup")]])
+    elif p[0] == "pay": ask(uid, text("amount"), "amount", p[1])
+
+def handle(u):
+    if "chat_join_request" in u:
+        r = u["chat_join_request"]
+        return q("INSERT OR IGNORE INTO reqs VALUES(?,?)", str(r["chat"]["id"]), r["from"]["id"])
+    x = u.get("message") or u.get("callback_query")
+    if not x: return
+    user = x["from"]
+    chat = x.get("chat") or x.get("message", {}).get("chat", {})
+    if chat.get("type") != "private": return
+    q("INSERT OR IGNORE INTO users(id) VALUES(?)", user["id"])
+    q("UPDATE users SET username=? WHERE id=?", user.get("username"), user["id"])
+    if "data" in x: return on_cb(x)
+    uid, s = user["id"], x.get("text", "")
+    if s.startswith("/start"):
+        state.pop(uid, None)
+        if subscribed(uid): main_menu(uid)
+    elif s == "/admin" and uid == ADMIN:
+        state.pop(uid, None); admin_menu()
+    elif uid in state and subscribed(uid): on_input(uid, x)
+
+# ---------- Holatni tekshirish va isbot kanal ----------
+def post_proof(o):
+    chat = get("proof_chat")
+    if not chat: return
+    u = one("SELECT username FROM users WHERE id=?", o["user"])
+    who = "@" + u["username"] if u["username"] else "ID " + str(o["user"])[:4] + "***"
+    s = text("proof", user=who, order=esc(f"{o['name']} — {o['qty']} ta"), price=money(o["cost"]), date=o["date"])
+    if o["ext"] == "TEST": s = "🧪 <b>TEST buyurtma</b>\n" + s
+    send(chat, s, [[B("gobot", "success", url=f"https://t.me/{BOT}?start=proof")]])
+
+def watcher():
+    while True:
+        time.sleep(60)
+        for o in q("SELECT * FROM orders WHERE status NOT IN ('Completed','Canceled','Partial','Error','Unknown') AND ext IS NOT NULL"):
+            try:
+                r = {"status": "Completed"} if o["ext"] == "TEST" else api("status", order=o["ext"])
+                st = r.get("status")
+                if not st: continue
+                q("UPDATE orders SET status=? WHERE id=?", st, o["id"])
+                if st == "Completed":
+                    send(o["user"], text("done", id=o["id"])); post_proof(o)
+                elif st in ("Canceled", "Partial"):
+                    part = 1 if st == "Canceled" else min(1, float(r.get("remains", 0)) / o["qty"])
+                    back = int(o["cost"] * part)
+                    q("UPDATE users SET bal=bal+? WHERE id=?", back, o["user"])
+                    send(o["user"], f"↩️ #{o['id']}: {money(back)} qaytarildi.")
+            except Exception as e:
+                print("watcher", o["id"], e)
+
+class Health(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    do_HEAD = lambda self: (self.send_response(200), self.end_headers())
+    def log_message(self, *a): pass
+
+BOT = ""
+
+def main():
+    global BOT
+    threading.Thread(target=HTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), Health).serve_forever, daemon=True).start()
+    BOT = tg("getMe")["result"]["username"]
+    tg("deleteWebhook")
+    try: print("xizmatlar:", sync())
+    except Exception as e: print("sync:", e)
+    threading.Thread(target=watcher, daemon=True).start()
+    offset = 0
+    while True:
+        r = tg("getUpdates", offset=offset, timeout=50, allowed_updates=["message", "callback_query", "chat_join_request"])
+        if not r.get("ok"): time.sleep(5); continue
+        for u in r["result"]:
+            offset = u["update_id"] + 1
+            try: handle(u)
+            except Exception as e: print("handle:", repr(e))
+
+if __name__ == "__main__":
+    main()
