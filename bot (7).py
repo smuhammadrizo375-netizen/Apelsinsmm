@@ -1,7 +1,7 @@
 import os, re, json, time, math, html, sqlite3, threading
 import urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ["BOT_TOKEN"]
 API_KEY = os.environ["API_KEY"]
@@ -11,35 +11,62 @@ TEST = os.getenv("TEST_MODE", "false").lower() == "true"   # true qilinsa API'ga
 TZ = timezone(timedelta(hours=5))
 esc = html.escape
 
-db = sqlite3.connect(os.getenv("DB_PATH", "bot.db"), check_same_thread=False, isolation_level=None)
-db.row_factory = sqlite3.Row
+PG = os.getenv("DATABASE_URL")   # Supabase; bo'lmasa vaqtinchalik SQLite
 lock = threading.RLock()
 
+def connect():
+    if not PG:
+        c = sqlite3.connect(os.getenv("DB_PATH", "bot.db"), check_same_thread=False, isolation_level=None)
+        c.row_factory = sqlite3.Row
+        return c
+    import psycopg2, psycopg2.extras
+    c = psycopg2.connect(PG, cursor_factory=psycopg2.extras.RealDictCursor, connect_timeout=15)
+    c.autocommit = True
+    return c
+
+db = connect()
+
+def run(sql, a):
+    if PG:
+        sql = re.sub(r"\buser\b", '"user"', sql).replace("?", "%s")   # user — Postgres'da band so'z
+    c = db.cursor()
+    c.execute(sql, a or None) if PG else c.execute(sql, a)
+    return c.fetchall() if c.description else c
+
 def q(sql, *a):
+    global db
     with lock:
-        c = db.execute(sql, a)
-        return c.fetchall() if c.description else c
+        try:
+            return run(sql, a)
+        except Exception:
+            if not (PG and db.closed): raise
+            db = connect()   # uzilgan ulanish; faqat o'qish so'rovi qayta bajariladi
+            if not sql.lstrip().startswith("SELECT"): raise
+            return run(sql, a)
 
 def one(sql, *a):
     r = q(sql, *a)
     return r[0] if r else None
 
-for s in """users(id INTEGER PRIMARY KEY, username TEXT, bal INTEGER DEFAULT 0)
+ID = "BIGSERIAL PRIMARY KEY" if PG else "INTEGER PRIMARY KEY"
+for s in f"""users(id BIGINT PRIMARY KEY, username TEXT, bal BIGINT DEFAULT 0)
 kv(k TEXT PRIMARY KEY, v TEXT)
-cats(id INTEGER PRIMARY KEY, name TEXT UNIQUE)
-services(id INTEGER PRIMARY KEY, cat INTEGER, name TEXT, mn INTEGER, mx INTEGER, price REAL, active INTEGER)
-orders(id INTEGER PRIMARY KEY, user INTEGER, sid INTEGER, name TEXT, link TEXT, qty INTEGER, cost INTEGER, ext TEXT, status TEXT, date TEXT)
-pays(id INTEGER PRIMARY KEY, user INTEGER, method TEXT, amount INTEGER, status TEXT, date TEXT)
+cats(id {ID}, name TEXT UNIQUE)
+services(id BIGINT PRIMARY KEY, cat BIGINT, name TEXT, mn BIGINT, mx BIGINT, price DOUBLE PRECISION, active INTEGER)
+orders(id {ID}, user BIGINT, sid BIGINT, name TEXT, link TEXT, qty BIGINT, cost BIGINT, ext TEXT, status TEXT, date TEXT)
+pays(id {ID}, user BIGINT, method TEXT, amount BIGINT, status TEXT, date TEXT)
 chans(chat TEXT PRIMARY KEY, link TEXT, req INTEGER)
-reqs(chat TEXT, user INTEGER, UNIQUE(chat,user))""".split("\n"):
+reqs(chat TEXT, user BIGINT, UNIQUE(chat,user))""".split("\n"):
     q("CREATE TABLE IF NOT EXISTS " + s)
+    if PG:   # Supabase ochiq API'si orqali jadvallarni o'qib bo'lmasin
+        q(f"ALTER TABLE {s.split('(')[0]} ENABLE ROW LEVEL SECURITY")
 
 def get(k, d=None):
     r = one("SELECT v FROM kv WHERE k=?", k)
     return json.loads(r["v"]) if r else d
 
 def put(k, v):
-    q("INSERT OR REPLACE INTO kv VALUES(?,?)", k, json.dumps(v))
+    q("INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", k, json.dumps(v))
 
 def now():
     return datetime.now(TZ).strftime("%d.%m.%Y %H:%M")
@@ -74,10 +101,10 @@ def sync():
             # monetizatsiya ko'rishlari qo'shilmaydi (reklama beruvchilarni aldash)
             if "monetiz" in (x["category"] + x["name"]).lower():
                 continue
-            q("INSERT OR IGNORE INTO cats(name) VALUES(?)", x["category"])
+            q("INSERT INTO cats(name) VALUES(?) ON CONFLICT DO NOTHING", x["category"])
             cid = one("SELECT id FROM cats WHERE name=?", x["category"])["id"]
             sid = int(x["service"])
-            q("INSERT OR IGNORE INTO services(id) VALUES(?)", sid)
+            q("INSERT INTO services(id) VALUES(?) ON CONFLICT DO NOTHING", sid)
             name = " ".join(x["name"].split())
             q("UPDATE services SET cat=?,name=?,mn=?,mx=?,active=1 WHERE id=?",
               cid, name, int(x["min"]), int(x["max"]), sid)
@@ -306,7 +333,7 @@ def on_input(uid, m):
     if kind == "shot":
         photo = m.get("photo")
         if not photo: return send(uid, text("shot"))
-        pid = q("INSERT INTO pays(user,method,amount,status,date) VALUES(?,?,?,'wait',?)", uid, st[1], st[2], now()).lastrowid
+        pid = q("INSERT INTO pays(user,method,amount,status,date) VALUES(?,?,?,'wait',?) RETURNING id", uid, st[1], st[2], now())[0]["id"]
         state.pop(uid)
         tg("sendPhoto", chat_id=ADMIN, photo=photo[-1]["file_id"], parse_mode="HTML",
            caption=f"💰 To‘lov #{pid}\n👤 <code>{uid}</code> @{m['from'].get('username','-')}\n{st[1]}: {money(st[2])}",
@@ -348,7 +375,7 @@ def on_input(uid, m):
             inv = tg("createChatInviteLink", chat_id=chat, creates_join_request=bool(req))
             if not inv.get("ok"): return send(uid, "❌ Botni kanalga admin qiling.")
             link = inv["result"]["invite_link"]
-        if kind == "chan": q("INSERT OR REPLACE INTO chans VALUES(?,?,?)", chat, link, req)
+        if kind == "chan": q("INSERT INTO chans VALUES(?,?,?) ON CONFLICT(chat) DO UPDATE SET link=excluded.link, req=excluded.req", chat, link, req)
         else: put("proof_chat", chat); put("proof_link", link)
     elif kind == "card": put("card", s)
     elif kind == "gifts": put("gifts", to_html(m["text"], ents))
@@ -370,8 +397,8 @@ def place_order(uid):
     sv = one("SELECT * FROM services WHERE id=?", sid)
     if not q("UPDATE users SET bal=bal-? WHERE id=? AND bal>=?", cost, uid, cost).rowcount:
         return send(uid, text("nomoney"), [[B("topup", "success", "topup")]])
-    oid = q("INSERT INTO orders(user,sid,name,link,qty,cost,status,date) VALUES(?,?,?,?,?,?,'New',?)",
-            uid, sid, sv["name"], link, qty, cost, now()).lastrowid
+    oid = q("INSERT INTO orders(user,sid,name,link,qty,cost,status,date) VALUES(?,?,?,?,?,?,'New',?) RETURNING id",
+            uid, sid, sv["name"], link, qty, cost, now())[0]["id"]
     try:
         r = {"order": "TEST"} if TEST else api("add", service=sid, link=link, quantity=qty)
     except Exception as e:  # buyurtma ketgan bo'lishi mumkin, pul avtomatik qaytarilmaydi
@@ -447,13 +474,13 @@ def on_cb(c):
 def handle(u):
     if "chat_join_request" in u:
         r = u["chat_join_request"]
-        return q("INSERT OR IGNORE INTO reqs VALUES(?,?)", str(r["chat"]["id"]), r["from"]["id"])
+        return q("INSERT INTO reqs VALUES(?,?) ON CONFLICT DO NOTHING", str(r["chat"]["id"]), r["from"]["id"])
     x = u.get("message") or u.get("callback_query")
     if not x: return
     user = x["from"]
     chat = x.get("chat") or x.get("message", {}).get("chat", {})
     if chat.get("type") != "private": return
-    q("INSERT OR IGNORE INTO users(id) VALUES(?)", user["id"])
+    q("INSERT INTO users(id) VALUES(?) ON CONFLICT DO NOTHING", user["id"])
     q("UPDATE users SET username=? WHERE id=?", user.get("username"), user["id"])
     if "data" in x: return on_cb(x)
     uid, s = user["id"], x.get("text", "")
@@ -477,7 +504,11 @@ def post_proof(o):
 def watcher():
     while True:
         time.sleep(60)
-        for o in q("SELECT * FROM orders WHERE status NOT IN ('Completed','Canceled','Partial','Error','Unknown') AND ext IS NOT NULL"):
+        try:
+            todo = q("SELECT * FROM orders WHERE status NOT IN ('Completed','Canceled','Partial','Error','Unknown') AND ext IS NOT NULL")
+        except Exception as e:
+            print("watcher", e); continue
+        for o in todo:
             try:
                 r = {"status": "Completed"} if o["ext"] == "TEST" else api("status", order=o["ext"])
                 st = r.get("status")
@@ -503,7 +534,8 @@ BOT = ""
 
 def main():
     global BOT
-    threading.Thread(target=HTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), Health).serve_forever, daemon=True).start()
+    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), Health).serve_forever, daemon=True).start()
+    print("baza:", "Supabase" if PG else "SQLite (deployda o'chadi)")
     BOT = tg("getMe")["result"]["username"]
     tg("deleteWebhook")
     try: print("xizmatlar:", sync())
