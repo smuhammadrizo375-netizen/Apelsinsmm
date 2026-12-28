@@ -169,8 +169,17 @@ def B(key, style=None, data=None, **extra):
 def on(key):
     return key not in get("off", [])
 
+ctx = threading.local()   # bosilgan tugma turgan xabar: menyu o'sha joyda o'zgaradi
+
 def send(chat, s, rows=None, **p):
-    if rows is not None: p["reply_markup"] = {"inline_keyboard": rows}
+    if rows is not None:
+        p["reply_markup"] = {"inline_keyboard": rows}
+        cur = getattr(ctx, "cur", None)
+        if cur and cur[0] == chat:
+            ctx.cur = None
+            r = tg("editMessageText", chat_id=chat, message_id=cur[1], text=s, parse_mode="HTML",
+                   link_preview_options={"is_disabled": True}, **p)
+            if r.get("ok") or "not modified" in r.get("description", ""): return r
     return tg("sendMessage", chat_id=chat, text=s, parse_mode="HTML",
               link_preview_options={"is_disabled": True}, **p)
 
@@ -272,9 +281,13 @@ def admin_menu():
 
 state = {}
 
+def back_admin():
+    return [[B("back", "primary", "a:home")]]
+
 def ask(uid, prompt, *st):
     state[uid] = st
-    send(uid, prompt, [[B("back", None, "home")]])
+    admin = uid == ADMIN and st[0] not in ("link", "qty", "amount", "shot", "support")
+    send(uid, prompt, back_admin() if admin else [[B("back", None, "home")]])
 
 def broadcast(chat, mid):
     ok = 0
@@ -286,26 +299,26 @@ def broadcast(chat, mid):
 def admin_cb(d):
     p = d.split(":")
     a = p[1]
-    if a == "btns":
-        send(ADMIN, "Qaysi tugma?", pairs([btn(get("b:"+k, {"text": v})["text"], "primary", "a:eb:"+k) for k, v in BTN.items()]))
+    if a == "home": admin_menu()
+    elif a == "btns":
+        send(ADMIN, "Qaysi tugma?", pairs([btn(get("b:"+k, {"text": v})["text"], "primary", "a:eb:"+k) for k, v in BTN.items()]) + back_admin())
     elif a == "msgs":
-        send(ADMIN, "Qaysi xabar?", pairs([btn(k, "primary", "a:em:"+k) for k in MSG]))
+        send(ADMIN, "Qaysi xabar?", pairs([btn(k, "primary", "a:em:"+k) for k in MSG]) + back_admin())
     elif a == "eb":
         ask(ADMIN, "Yangi tugma matnini yuboring (premium emoji mumkin):", "btn", p[2])
     elif a == "em":
-        send(ADMIN, "Hozirgi ko‘rinishi:\n\n" + text(p[2]))
-        ask(ADMIN, "Yangi matnni yuboring. {qavsdagi} so‘zlarni saqlang:\n<code>" + esc(" ".join(re.findall(r"\{\w+\}", MSG[p[2]])) or "yo‘q") + "</code>", "msg", p[2])
+        ask(ADMIN, "Hozirgi ko‘rinishi:\n\n" + text(p[2]) + "\n\n———\nYangi matnni yuboring. {qavsdagi} so‘zlarni saqlang:\n<code>" + esc(" ".join(re.findall(r"\{\w+\}", MSG[p[2]])) or "yo‘q") + "</code>", "msg", p[2])
     elif a == "price":
         ask(ADMIN, "Har qatorga: <code>xizmat_ID narx</code> (1000 tasi, so‘mda)\nMasalan:\n117 15000\n188 9000\n\nID lar xizmat tugmasida ko‘rinadi.", "price")
     elif a == "sync":
-        try: send(ADMIN, f"✅ API’dan {sync()} ta xizmat olindi.")
-        except Exception as e: send(ADMIN, "❌ API xatosi: " + esc(str(e)))
+        try: send(ADMIN, f"✅ API’dan {sync()} ta xizmat olindi.", back_admin())
+        except Exception as e: send(ADMIN, "❌ API xatosi: " + esc(str(e)), back_admin())
     elif a == "sub":
         ask(ADMIN, "Botni kanalga admin qiling, so‘ng kanalni yuboring:\n@username yoki -100... ID", "chan", int(p[2]))
     elif a == "chans":
-        send(ADMIN, "O‘chirish uchun bosing:", [[btn(c["chat"], "danger", "a:del:"+c["chat"])] for c in q("SELECT * FROM chans")])
+        send(ADMIN, "O‘chirish uchun bosing:", [[btn(c["chat"], "danger", "a:del:"+c["chat"])] for c in q("SELECT * FROM chans")] + back_admin())
     elif a == "del":
-        q("DELETE FROM chans WHERE chat=?", p[2]); send(ADMIN, "🗑 O‘chirildi")
+        q("DELETE FROM chans WHERE chat=?", p[2]); send(ADMIN, "🗑 O‘chirildi", back_admin())
     elif a == "proof": ask(ADMIN, "Botni isbot kanalga admin qiling va @username yuboring:", "proof")
     elif a == "card": ask(ADMIN, "Karta raqamini yuboring:", "card")
     elif a == "gifts": ask(ADMIN, "Gift narxlari ro‘yxatini to‘liq yuboring:", "gifts")
@@ -314,19 +327,19 @@ def admin_cb(d):
         if len(p) > 2:
             off = set(get("off", [])); off ^= {p[2]}; put("off", list(off))
         keys = ["services","topup","balance","orders","nft","wallet","proof","card","gift","support","sec2",*SOON2, *PLATFORMS]
-        send(ADMIN, "Bosib yoqing / o‘chiring:", pairs([btn(("✅ " if on(k) else "❌ ") + BTN[k], "primary", "a:toggle:"+k) for k in keys]))
+        send(ADMIN, "Bosib yoqing / o‘chiring:", pairs([btn(("✅ " if on(k) else "❌ ") + BTN[k], "primary", "a:toggle:"+k) for k in keys]) + back_admin())
     elif a == "history":
         rows = q("SELECT * FROM pays WHERE status='ok' ORDER BY id DESC LIMIT 30")
-        send(ADMIN, "\n".join(f"#{r['id']} | <code>{r['user']}</code> | {r['method']} | {money(r['amount'])} | {r['date']}" for r in rows) or "Bo‘sh")
+        send(ADMIN, "\n".join(f"#{r['id']} | <code>{r['user']}</code> | {r['method']} | {money(r['amount'])} | {r['date']}" for r in rows) or "Bo‘sh", back_admin())
     elif a == "stats":
         s = one("""SELECT (SELECT COUNT(*) FROM users) u, (SELECT COUNT(*) FROM orders) o,
             (SELECT COUNT(*) FROM orders WHERE status='Completed') d,
             (SELECT COALESCE(SUM(amount),0) FROM pays WHERE status='ok') p""")
-        send(ADMIN, f"📊 Foydalanuvchilar: {s['u']}\n📦 Buyurtmalar: {s['o']}\n✅ Bajarilgan: {s['d']}\n💰 Tasdiqlangan: {money(s['p'])}")
+        send(ADMIN, f"📊 Foydalanuvchilar: {s['u']}\n📦 Buyurtmalar: {s['o']}\n✅ Bajarilgan: {s['d']}\n💰 Tasdiqlangan: {money(s['p'])}", back_admin())
     elif a == "top":
         rows = q("""SELECT user, COUNT(*) n, SUM(cost) s FROM orders WHERE status NOT IN ('Canceled','Error')
             GROUP BY user ORDER BY s DESC LIMIT 10""")
-        send(ADMIN, "🏆 Eng faol haridorlar:\n" + "\n".join(f"{i}. <code>{r['user']}</code> — {r['n']} ta, {money(r['s'])}" for i, r in enumerate(rows, 1)))
+        send(ADMIN, "🏆 Eng faol haridorlar:\n" + "\n".join(f"{i}. <code>{r['user']}</code> — {r['n']} ta, {money(r['s'])}" for i, r in enumerate(rows, 1)), back_admin())
     elif a in ("ok", "no"):
         pay = one("SELECT * FROM pays WHERE id=?", int(p[2]))
         new = "ok" if a == "ok" else "no"
@@ -448,16 +461,25 @@ def place_order(uid):
     except Exception as e:  # buyurtma ketgan bo'lishi mumkin, pul avtomatik qaytarilmaydi
         q("UPDATE orders SET status='Unknown' WHERE id=?", oid)
         send(ADMIN, f"⚠️ #{oid}: API javob bermadi, panelda tekshiring. {esc(str(e))}")
-        return send(uid, text("accepted", id=oid))
+        return send(uid, text("accepted", id=oid), [[B("back", "success", "home")]])
     if not r.get("order"):
         q("UPDATE orders SET status='Error' WHERE id=?", oid)
         q("UPDATE users SET bal=bal+? WHERE id=?", cost, uid)
         send(ADMIN, f"API xatosi #{oid}: {esc(str(r))}")
-        return send(uid, text("failed"))
+        return send(uid, text("failed"), [[B("back", "success", "home")]])
     q("UPDATE orders SET ext=? WHERE id=?", str(r["order"]), oid)
-    send(uid, text("accepted", id=oid))
+    send(uid, text("accepted", id=oid), [[B("back", "success", "home")]])
 
 def on_cb(c):
+    mid = c.get("message", {}).get("message_id")
+    keep = c["data"].startswith(("a:reply:", "a:amt:", "a:ok:", "a:no:"))
+    ctx.cur = None if keep or not mid else (c["from"]["id"], mid)
+    try:
+        route(c)
+    finally:
+        ctx.cur = None
+
+def route(c):
     uid, d = c["from"]["id"], c["data"]
     key = d if d in BTN else None
     mid = c.get("message", {}).get("message_id")
@@ -501,7 +523,7 @@ def on_cb(c):
     elif p[0] == "s":
         x = one("SELECT * FROM services WHERE id=? AND active=1", int(p[1]))
         if not x: return
-        if x["price"] is None: return send(uid, text("noprice"))
+        if x["price"] is None: return send(uid, text("noprice"), [[B("back", "primary", "services")]])
         ask(uid, text("service", name=esc(x["name"]), price=money(x["price"]), min=x["mn"], max=x["mx"]), "link", x["id"])
     elif d == "balance":
         bal = one("SELECT bal FROM users WHERE id=?", uid)["bal"]
