@@ -1,7 +1,7 @@
 import os, re, json, time, math, html, sqlite3, threading
 import urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone, timedelta
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as HTTPServer
 
 TOKEN = os.environ["BOT_TOKEN"]
 API_KEY = os.environ["API_KEY"]
