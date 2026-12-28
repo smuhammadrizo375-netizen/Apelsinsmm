@@ -117,7 +117,10 @@ BTN = {"services": "🛍 Xizmatlar", "topup": "💰 Hisobni to‘ldirish", "bala
        "yt": "▶️ YouTube", "uz": "🇺🇿 Uzbek xizmatlar", "free": "🔥 Tekin xizmatlar",
        "card": "💳 Karta orqali to‘ldirish", "gift": "🎁 Gift orqali to‘ldirish",
        "copy": "📋 Kartani nusxalash", "paid": "✅ To‘lov qildim", "gifted": "🎁 Gift tashladim",
-       "confirm": "✅ Tasdiqlash", "check": "✅ Tekshirish", "gobot": "🚀 Botga o‘tish", "back": "⬅️ Orqaga"}
+       "confirm": "✅ Tasdiqlash", "check": "✅ Tekshirish", "gobot": "🚀 Botga o‘tish", "back": "⬅️ Orqaga",
+       "support": "👨‍💻 Admin bilan bog‘lanish", "sec2": "2️⃣ 2-bo‘lim", "stars": "⭐ Stars",
+       "premium": "💎 Premium", "s_gift": "🎁 Gift", "s_channel": "📢 Kanal sotib olish",
+       "s_group": "👥 Guruh sotib olish", "s_code": "💻 Kod sotib olish", "refresh": "🔄 Yangilash"}
 MSG = {
     "start": "🍊 <b>Apelsin SMM</b> botiga xush kelibsiz!\n\n👇 Kerakli bo‘limni tanlang:",
     "services": "🛍 Platformani tanlang:", "cats": "📂 Bo‘limni tanlang:", "list": "📋 Xizmatni tanlang:",
@@ -126,7 +129,10 @@ MSG = {
     "qty": "🔢 Miqdorni yozing ({min} – {max}):",
     "confirm": "🧾 <b>{name}</b>\n🔗 {link}\n🔢 {qty} ta\n💵 {price}",
     "badnum": "⚠️ To‘g‘ri son kiriting.", "nomoney": "❌ Hisobingizda mablag‘ yetarli emas.",
-    "accepted": "✅ Buyurtma #{id} qabul qilindi!", "failed": "❌ Buyurtma bajarilmadi, pul qaytarildi.",
+    "accepted": "✅ Buyurtma #{id} qabul qilindi!", "failed": "‼️❌ Buyurtma ayrim sabablarga ko‘ra bajarilmadi. Pulingiz qaytarildi ✅\n\nXatolikni tuzatish uchun @vip_rizo bilan bog‘laning 🌐",
+    "support": "✍️ Adminga xatoni yozing (rasm ham yuborishingiz mumkin):",
+    "sent": "✅ Xabaringiz adminga yuborildi.", "sec2": "2️⃣ Ikkinchi bo‘lim:",
+    "myorders": "📦 Buyurtmalaringiz:",
     "done": "🎉 Buyurtma #{id} bajarildi!",
     "balance": "👤 ID: <code>{id}</code>\n💰 Balans: {bal}", "noorders": "📭 Buyurtmalar yo‘q.",
     "topup": "💰 To‘lov usulini tanlang:",
@@ -203,12 +209,37 @@ def platform(name):
 def pairs(buttons):
     return [buttons[i:i+2] for i in range(0, len(buttons), 2)]
 
-def main_menu(uid):
+def show(uid, s, rows, mid=None):
+    """mid berilsa yangi xabar emas, o'sha xabarning o'zi o'zgaradi."""
+    if not mid: return send(uid, s, rows)
+    return tg("editMessageText", chat_id=uid, message_id=mid, text=s, parse_mode="HTML",
+              link_preview_options={"is_disabled": True}, reply_markup={"inline_keyboard": rows})
+
+SOON2 = ("stars", "premium", "s_gift", "s_channel", "s_group", "s_code")
+STATUS = {"new": "kutilmoqda", "pending": "kutilmoqda", "in progress": "bajarilmoqda",
+          "processing": "bajarilmoqda", "completed": "tugallangan", "canceled": "bekor qilingan",
+          "partial": "qisman bajarilgan", "error": "bajarilmadi", "unknown": "tekshirilmoqda"}
+
+def orders_menu(uid, mid=None):
+    rows = [[btn(f"#{r['id']} — {r['name']}", "primary", f"o:{r['id']}")]
+            for r in q("SELECT * FROM orders WHERE user=? ORDER BY id DESC LIMIT 10", uid)]
+    show(uid, text("myorders" if rows else "noorders"), rows + [[B("back", "primary", "back1")]], mid)
+
+def order_view(uid, oid, mid):
+    o = one("SELECT * FROM orders WHERE id=? AND user=?", oid, uid)
+    if not o: return {}
+    s = (f"🧾 <b>Buyurtma #{o['id']}</b>\n\n📌 {esc(o['name'])}\n🆔 Xizmat ID: {o['sid']}\n"
+         f"🔗 {esc(o['link'])}\n🔢 Miqdor: {o['qty']}\n💵 Narx: {money(o['cost'])}\n📅 Sana: {o['date']}\n"
+         f"📊 Holat: <b>{STATUS.get(o['status'].lower(), esc(o['status']))}</b>")
+    return show(uid, s, [[B("refresh", "primary", f"r:{oid}")], [B("back", "primary", "ol")]], mid)
+
+def main_menu(uid, mid=None):
     items = [B(k, "success", k) for k in ("services", "topup", "balance", "orders", "nft", "wallet") if on(k)]
     link = get("proof_link")
     if on("proof"):
         items.append(B("proof", "success", url=link) if link else B("proof", "success", "proof"))
-    send(uid, text("start"), pairs(items))
+    extra = [B(k, "success", k) for k in ("support", "sec2") if on(k)]
+    show(uid, text("start"), pairs(items) + ([extra] if extra else []), mid)
 
 def missing(uid):
     out = []
@@ -282,7 +313,7 @@ def admin_cb(d):
     elif a == "toggle":
         if len(p) > 2:
             off = set(get("off", [])); off ^= {p[2]}; put("off", list(off))
-        keys = ["services","topup","balance","orders","nft","wallet","proof","card","gift", *PLATFORMS]
+        keys = ["services","topup","balance","orders","nft","wallet","proof","card","gift","support","sec2",*SOON2, *PLATFORMS]
         send(ADMIN, "Bosib yoqing / o‘chiring:", pairs([btn(("✅ " if on(k) else "❌ ") + BTN[k], "primary", "a:toggle:"+k) for k in keys]))
     elif a == "history":
         rows = q("SELECT * FROM pays WHERE status='ok' ORDER BY id DESC LIMIT 30")
@@ -305,6 +336,8 @@ def admin_cb(d):
                 send(pay["user"], text("approved", sum=money(pay["amount"])))
             else: send(pay["user"], text("rejected"))
             send(ADMIN, f"#{pay['id']}: " + ("✅ tasdiqlandi" if a == "ok" else "❌ rad etildi"))
+    elif a == "reply":
+        ask(ADMIN, "Javobingizni yozing:", "reply", int(p[2]))
     elif a == "amt":
         ask(ADMIN, "To‘g‘ri summani yozing:", "amt", int(p[2]))
 
@@ -341,7 +374,18 @@ def on_input(uid, m):
                                              [btn("✏️ Summani o‘zgartirish", "primary", f"a:amt:{pid}")]]})
         return send(uid, text("wait"))
 
+    if kind == "support":
+        state.pop(uid)
+        send(ADMIN, f"🆘 Murojaat: <code>{uid}</code> @{m['from'].get('username') or '-'}")
+        tg("copyMessage", chat_id=ADMIN, from_chat_id=uid, message_id=m["message_id"],
+           reply_markup={"inline_keyboard": [[btn("✍️ Javob berish", "primary", f"a:reply:{uid}")]]})
+        return send(uid, text("sent"), [[B("back", "success", "home")]])
+
     if uid != ADMIN: return
+    if kind == "reply":
+        state.pop(uid)
+        r = tg("copyMessage", chat_id=st[1], from_chat_id=uid, message_id=m["message_id"])
+        return send(uid, "✅ Javob yuborildi." if r.get("ok") else "❌ Yuborilmadi.")
     if kind == "cast":
         state.pop(uid)
         return threading.Thread(target=broadcast, args=(uid, m["message_id"]), daemon=True).start()
@@ -416,8 +460,15 @@ def place_order(uid):
 def on_cb(c):
     uid, d = c["from"]["id"], c["data"]
     key = d if d in BTN else None
-    if d in ("nft", "wallet") or (d == "proof"):
-        return tg("answerCallbackQuery", callback_query_id=c["id"], text=re.sub("<[^>]+>", "", text("soon")), show_alert=True)
+    mid = c.get("message", {}).get("message_id")
+    if d in ("nft", "wallet", "proof", *SOON2):
+        return tg("answerCallbackQuery", callback_query_id=c["id"], text="⏳ Hali tayyor emas" if d in SOON2 else re.sub("<[^>]+>", "", text("soon")), show_alert=True)
+    if d.startswith("r:"):
+        o = one("SELECT * FROM orders WHERE id=? AND user=?", int(d[2:]), uid)
+        if o: refresh(o)
+        r = order_view(uid, int(d[2:]), mid)
+        note = "✅ Yangilandi" if r.get("ok") else "Holat o‘zgarmagan"
+        return tg("answerCallbackQuery", callback_query_id=c["id"], text=note)
     tg("answerCallbackQuery", callback_query_id=c["id"])
     if d.startswith("a:"):
         if uid == ADMIN: state.pop(uid, None); admin_cb(d)
@@ -455,10 +506,14 @@ def on_cb(c):
     elif d == "balance":
         bal = one("SELECT bal FROM users WHERE id=?", uid)["bal"]
         send(uid, text("balance", id=uid, bal=money(bal)), [[B("topup", "success", "topup")], [B("back", "success", "home")]])
-    elif d == "orders":
-        rows = q("SELECT * FROM orders WHERE user=? ORDER BY id DESC LIMIT 10", uid)
-        s = "\n\n".join(f"#{r['id']} {esc(r['name'])}\n{r['qty']} ta | {money(r['cost'])} | {r['status']}" for r in rows)
-        send(uid, s or text("noorders"), [[B("back", "success", "home")]])
+    elif d == "orders": orders_menu(uid)
+    elif d == "ol": orders_menu(uid, mid)
+    elif p[0] == "o": order_view(uid, int(p[1]), mid)
+    elif d == "back1": main_menu(uid, mid)
+    elif d == "sec2":
+        items = [B(k, "primary", k) for k in SOON2 if on(k)]
+        show(uid, text("sec2"), pairs(items) + [[B("back", "primary", "back1")]], mid)
+    elif d == "support": ask(uid, text("support"), "support")
     elif d == "topup":
         rows = [[B(k, "success", k)] for k in ("card", "gift") if on(k)]
         send(uid, text("topup"), rows + [[B("back", "success", "home")]])
@@ -509,20 +564,29 @@ def watcher():
         except Exception as e:
             print("watcher", e); continue
         for o in todo:
-            try:
-                r = {"status": "Completed"} if o["ext"] == "TEST" else api("status", order=o["ext"])
-                st = r.get("status")
-                if not st: continue
-                q("UPDATE orders SET status=? WHERE id=?", st, o["id"])
-                if st == "Completed":
-                    send(o["user"], text("done", id=o["id"])); post_proof(o)
-                elif st in ("Canceled", "Partial"):
-                    part = 1 if st == "Canceled" else min(1, float(r.get("remains", 0)) / o["qty"])
-                    back = int(o["cost"] * part)
-                    q("UPDATE users SET bal=bal+? WHERE id=?", back, o["user"])
-                    send(o["user"], f"↩️ #{o['id']}: {money(back)} qaytarildi.")
-            except Exception as e:
-                print("watcher", o["id"], e)
+            refresh(o)
+
+FINAL = ("Completed", "Canceled", "Partial", "Error", "Unknown")
+
+def refresh(o):
+    if o["status"] in FINAL or not o["ext"]: return
+    try:
+        r = {"status": "Completed"} if o["ext"] == "TEST" else api("status", order=o["ext"])
+        st = r.get("status")
+        if not st: return
+        if st.lower() in ("canceled", "cancelled"): st = "Canceled"
+        # holatni faqat bitta oqim o'zgartira oladi (avto tekshiruv yoki Yangilash)
+        if not q("UPDATE orders SET status=? WHERE id=? AND status=?", st, o["id"], o["status"]).rowcount: return
+        if st == o["status"]: return
+        if st == "Completed":
+            send(o["user"], text("done", id=o["id"])); post_proof(o)
+        elif st in ("Canceled", "Partial"):
+            part = 1 if st == "Canceled" else min(1, float(r.get("remains", 0)) / o["qty"])
+            back = int(o["cost"] * part)
+            q("UPDATE users SET bal=bal+? WHERE id=?", back, o["user"])
+            send(o["user"], text("failed") if st == "Canceled" else f"↩️ #{o['id']}: {money(back)} qaytarildi.")
+    except Exception as e:
+        print("refresh", o["id"], e)
 
 class Health(BaseHTTPRequestHandler):
     def do_GET(self):
