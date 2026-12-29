@@ -56,7 +56,9 @@ services(id BIGINT PRIMARY KEY, cat BIGINT, name TEXT, mn BIGINT, mx BIGINT, pri
 orders(id {ID}, user BIGINT, sid BIGINT, name TEXT, link TEXT, qty BIGINT, cost BIGINT, ext TEXT, status TEXT, date TEXT)
 pays(id {ID}, user BIGINT, method TEXT, amount BIGINT, status TEXT, date TEXT)
 chans(chat TEXT PRIMARY KEY, link TEXT, req INTEGER)
-reqs(chat TEXT, user BIGINT, UNIQUE(chat,user))""".split("\n"):
+reqs(chat TEXT, user BIGINT, UNIQUE(chat,user))
+items(id {ID}, kind TEXT, name TEXT, icon TEXT, price BIGINT, mn BIGINT, descr TEXT, link TEXT, file TEXT, photos TEXT)
+sales(id {ID}, user BIGINT, kind TEXT, item BIGINT, title TEXT, qty BIGINT, cost BIGINT, target TEXT, status TEXT, date TEXT)""".split("\n"):
     q("CREATE TABLE IF NOT EXISTS " + s)
     if PG:   # Supabase ochiq API'si orqali jadvallarni o'qib bo'lmasin
         q(f"ALTER TABLE {s.split('(')[0]} ENABLE ROW LEVEL SECURITY")
@@ -132,7 +134,8 @@ BTN = {"services": "🛍 Xizmatlar", "topup": "💰 Hisobni to‘ldirish", "bala
        "confirm": "✅ Tasdiqlash", "check": "✅ Tekshirish", "gobot": "🚀 Botga o‘tish", "back": "⬅️ Orqaga",
        "support": "👨‍💻 Admin bilan bog‘lanish", "sec2": "2️⃣ 2-bo‘lim", "stars": "⭐ Stars",
        "premium": "💎 Premium", "s_gift": "🎁 Gift", "s_channel": "📢 Kanal sotib olish",
-       "s_group": "👥 Guruh sotib olish", "s_code": "💻 Kod sotib olish", "refresh": "🔄 Yangilash", "course": "🎓 Kursga yozilish"}
+       "s_group": "👥 Guruh sotib olish", "s_code": "💻 Kod sotib olish", "refresh": "🔄 Yangilash", "course": "🎓 Kursga yozilish", "buy": "🛒 Sotib olish", "expand": "🔽 Yoyish",
+       "collapse": "🔼 Yig‘ish", "other": "✏️ Boshqa miqdor"}
 MSG = {
     "start": "🍊 <b>Apelsin SMM</b> botiga xush kelibsiz!\n\n👇 Kerakli bo‘limni tanlang:",
     "services": "🛍 Platformani tanlang:", "cats": "📂 Bo‘limni tanlang:", "list": "📋 Xizmatni tanlang:",
@@ -145,6 +148,12 @@ MSG = {
     "support": "✍️ Adminga xatoni yozing (rasm ham yuborishingiz mumkin):",
     "sent": "✅ Xabaringiz adminga yuborildi.", "sec2": "2️⃣ Ikkinchi bo‘lim:",
     "myorders": "📦 Buyurtmalaringiz:",
+    "shop_stars": "⭐ Stars miqdorini tanlang:", "shop_gift": "🎁 Giftni tanlang:",
+    "shop_course": "🎓 Kursni tanlang:", "shop_code": "💻 Bot kodini tanlang:",
+    "starsq": "✏️ Nechta Stars kerak? (kamida 50)", "giftq": "🔢 Nechta? (kamida {min} ta)",
+    "target": "👤 Kimga yuborilsin? Username yozing (masalan @username):",
+    "bought": "✅ Xarid #{id} amalga oshdi!", "queued": "⏳ Buyurtma #{id} adminga yuborildi.",
+    "delivered": "🎉 Buyurtma #{id} yetkazib berildi!", "notready": "⏳ Hali tayyor emas",
     "done": "🎉 Buyurtma #{id} bajarildi!",
     "balance": "👤 ID: <code>{id}</code>\n💰 Balans: {bal}", "noorders": "📭 Buyurtmalar yo‘q.",
     "topup": "💰 To‘lov usulini tanlang:",
@@ -177,7 +186,7 @@ GROUPS = {"main": ("Asosiy menyu", "success"), "services": ("Platformalar ro‘y
           "orders": ("Buyurtmalar", "primary"), "sec2": ("2-bo‘lim", "primary"), "gift": ("Gift oynasi", "primary"),
           "sub": ("Majburiy obuna", "primary"), "admin": ("Admin panel", "primary")}
 COLORS = {"success": "🟢 Yashil", "primary": "🔵 Ko‘k", "danger": "🔴 Qizil", "none": "⚪ Rangsiz"}
-SEC2_PRICED = ("stars", "premium", "s_gift", "s_channel", "s_group", "s_code", "course")
+SEC2_PRICED = ("premium", "s_channel", "s_group")
 
 def btn(label, style=None, data=None, **extra):
     b = {"text": label[:60], **extra}
@@ -251,6 +260,7 @@ def show(uid, s, rows, mid=None):
               link_preview_options={"is_disabled": True}, reply_markup={"inline_keyboard": rows})
 
 SOON2 = SEC2_PRICED
+SEC2 = ("stars", "premium", "s_gift", "s_channel", "s_group", "s_code", "course")
 STATUS = {"new": "kutilmoqda", "pending": "kutilmoqda", "in progress": "bajarilmoqda",
           "processing": "bajarilmoqda", "completed": "tugallangan", "canceled": "bekor qilingan",
           "partial": "qisman bajarilgan", "error": "bajarilmadi", "unknown": "tekshirilmoqda"}
@@ -303,7 +313,7 @@ def admin_menu():
              ("💳 Karta raqami", "a:card"), ("🎁 Gift narxlari", "a:gifts"),
              ("📨 Xabar yuborish", "a:cast"), ("🔘 Tugmalar on/off", "a:toggle"),
              ("🧾 Tasdiqlangan pullar", "a:history"), ("📊 Statistika", "a:stats"),
-             ("🏆 Eng faol haridor", "a:top"), ("💵 2-bo‘lim narxlari", "a:sp"),
+             ("🏆 Eng faol haridor", "a:top"), ("📂 Ikkinchi bo‘lim", "a:shop"),
              ("🎨 Fasl dizayni", "a:season"), ("🖌 Ranglarni o‘zgartirish", "a:color")]
     send(ADMIN, "⚙️ <b>Admin panel</b>" + (" (TEST rejim)" if TEST else ""),
          pairs([btn(t, "admin", d) for t, d in items]))
@@ -315,7 +325,7 @@ def back_admin():
 
 def ask(uid, prompt, *st):
     state[uid] = st
-    admin = uid == ADMIN and st[0] not in ("link", "qty", "amount", "shot", "support")
+    admin = uid == ADMIN and st[0] not in ("link", "qty", "amount", "shot", "support", "starsq", "giftq", "target")
     send(uid, prompt, back_admin() if admin else [[B("back", None, "home")]])
 
 def broadcast(chat, mid):
@@ -328,6 +338,7 @@ def broadcast(chat, mid):
 def admin_cb(d):
     p = d.split(":")
     a = p[1]
+    if shop_admin(p): return
     if a == "home": admin_menu()
     elif a == "season":
         if len(p) > 2: put("season", p[2])
@@ -376,7 +387,7 @@ def admin_cb(d):
     elif a == "toggle":
         if len(p) > 2:
             off = set(get("off", [])); off ^= {p[2]}; put("off", list(off))
-        keys = ["services","topup","balance","orders","nft","wallet","proof","card","gift","support","sec2",*SOON2, *PLATFORMS]
+        keys = ["services","topup","balance","orders","nft","wallet","proof","card","gift","support","sec2",*SEC2, *PLATFORMS]
         send(ADMIN, "Bosib yoqing / o‘chiring:", pairs([btn(("✅ " if on(k) else "❌ ") + BTN[k], "admin", "a:toggle:"+k) for k in keys]) + back_admin())
     elif a == "history":
         rows = q("SELECT * FROM pays WHERE status='ok' ORDER BY id DESC LIMIT 30")
@@ -404,8 +415,231 @@ def admin_cb(d):
     elif a == "amt":
         ask(ADMIN, "To‘g‘ri summani yozing:", "amt", int(p[2]))
 
+# ---------- Do'kon: stars, gift, kurs, kod ----------
+KINDS = {"course": "Kurs", "code": "Bot kodi", "gift": "Gift", "stars": "Stars"}
+MENU_KEY = {"course": "course", "code": "s_code", "gift": "s_gift", "stars": "stars"}
+STARS = (50, 100, 150, 200, 250, 300, 400, 500)
+STARS_MORE = (750, 1000, 1500, 2000, 2500, 3000, 5000, 10000)
+
+def seed():
+    if get("seeded"): return
+    for kind, name, price, mn in (
+            ("course", "🇬🇧 Ingliz tili kursi", None, 1), ("course", "🐍 Python kursi", None, 1),
+            ("course", "🇷🇺 Rus tili kursi", None, 1), ("code", "🤖 SMM bot kodi", None, 1),
+            ("code", "⭐ Stars sotuvchi bot kodi", None, 1), ("gift", "🧸 Ayiqcha", 4000, 4),
+            ("gift", "❤️ Yurakcha", 4000, 4), ("gift", "🎁 Box", 7000, 2), ("gift", "💐 50 talik gift", 12500, 1)):
+        q("INSERT INTO items(kind,name,price,mn) VALUES(?,?,?,?)", kind, name, price, mn)
+    put("seeded", True)
+
+def item(iid):
+    return one("SELECT * FROM items WHERE id=?", iid)
+
+def item_btn(x, style, data):
+    label = x["name"] + (f" — {money(x['price'])}" if x["price"] is not None else "")
+    return btn(label, style, data, **({"icon_custom_emoji_id": x["icon"]} if x["icon"] else {}))
+
+def to_sec2():
+    return [B("back", "sec2", "sec2")]
+
+def shop_menu(uid, kind):
+    rows = [[item_btn(x, "sec2", f"i:{x['id']}")] for x in q("SELECT * FROM items WHERE kind=? ORDER BY id", kind)]
+    send(uid, text("shop_" + kind), rows + [to_sec2()])
+
+def stars_menu(uid, more=False):
+    price = get("star_price")
+    if not price: return send(uid, text("noprice"), [to_sec2()])
+    nums = STARS + STARS_MORE if more else STARS
+    rows = pairs([btn(f"⭐ {n} — {money(math.ceil(n * price))}", "sec2", f"sa:{n}") for n in nums])
+    rows.append([B("collapse" if more else "expand", "sec2", "stars" if more else "sm"), B("other", "sec2", "so")])
+    send(uid, text("shop_stars"), rows + [to_sec2()])
+
+def owned(uid, iid):
+    return one("SELECT 1 AS x FROM sales WHERE user=? AND item=? AND status='done'", uid, iid)
+
+def deliver(uid, x):
+    if x["kind"] == "course":
+        return send(uid, f"🎓 {esc(x['name'])}\n🔗 {esc(x['link'])}").get("ok")
+    return tg("sendDocument", chat_id=uid, document=x["file"], caption="💻 " + x["name"]).get("ok")
+
+def item_view(uid, x):
+    if x["kind"] == "code":
+        photos = json.loads(x["photos"] or "[]")
+        for p in photos[:10]:
+            tg("sendPhoto", chat_id=uid, photo=p)
+        if photos: ctx.cur = None   # karta rasmlar ostida chiqsin
+    s = f"<b>{esc(x['name'])}</b>\n\n{x['descr'] or ''}"
+    if x["price"] is not None: s += f"\n\n💵 Narxi: {money(x['price'])}"
+    send(uid, s, [[B("buy", "sec2", f"bi:{x['id']}")], [B("back", "sec2", MENU_KEY[x['kind']])]])
+
+def confirm_buy(uid, kind, iid, title, qty, cost, target):
+    state[uid] = ("buy", kind, iid, title, qty, cost, target)
+    s = f"🧾 <b>{esc(title)}</b>\n🔢 {qty}\n" + (f"👤 {esc(target)}\n" if target else "") + f"💵 {money(cost)}"
+    send(uid, s, [[B("confirm", "sec2", "buy")], to_sec2()])
+
+def buy(uid):
+    st = state.get(uid)
+    if not st or st[0] != "buy": return
+    state.pop(uid)
+    _, kind, iid, title, qty, cost, target = st
+    if not q("UPDATE users SET bal=bal-? WHERE id=? AND bal>=?", cost, uid, cost).rowcount:
+        return send(uid, text("nomoney"), [[B("topup", "main", "topup")], to_sec2()])
+    auto = kind in ("course", "code")
+    sid = q("INSERT INTO sales(user,kind,item,title,qty,cost,target,status,date) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
+            uid, kind, iid, title, qty, cost, target, "done" if auto else "wait", now())[0]["id"]
+    if auto and not deliver(uid, item(iid)):
+        q("UPDATE sales SET status='canceled' WHERE id=?", sid)
+        q("UPDATE users SET bal=bal+? WHERE id=?", cost, uid)
+        return send(uid, text("failed"), [to_sec2()])
+    send(uid, text("bought" if auto else "queued", id=sid), [to_sec2()])
+    u = one("SELECT username FROM users WHERE id=?", uid)
+    send(ADMIN, f"🛒 <b>Yangi sotuv #{sid}</b>\n👤 <code>{uid}</code> @{u['username'] or '-'}\n📦 {esc(title)}\n"
+                f"🔢 {qty}\n💵 {money(cost)}" + (f"\n🎯 Kimga: {esc(target)}" if target else ""),
+         None if auto else [[btn("✅ Bajarildi", "admin", f"a:sd:{sid}"), btn("❌ Bekor (pul qaytadi)", "admin", f"a:sx:{sid}")]])
+
+def shop_cb(uid, d, p):
+    if d in ("s_gift", "course", "s_code"):
+        shop_menu(uid, {"s_gift": "gift", "course": "course", "s_code": "code"}[d])
+    elif d == "stars": stars_menu(uid)
+    elif d == "sm": stars_menu(uid, True)
+    elif d == "so" and on("stars"): ask(uid, text("starsq"), "starsq")
+    elif p[0] == "sa" and on("stars") and get("star_price"):
+        n = int(p[1])
+        ask(uid, text("target"), "target", "stars", 0, f"{n} Stars", n, math.ceil(n * get("star_price")))
+    elif p[0] in ("i", "bi"):
+        x = item(int(p[1]))
+        if not x or not on(MENU_KEY[x["kind"]]): return True
+        ready = x["price"] is not None and (x["kind"] != "course" or x["link"]) and (x["kind"] != "code" or x["file"])
+        if x["kind"] == "gift":
+            if ready: ask(uid, text("giftq", min=x["mn"]), "giftq", x["id"])
+        elif p[0] == "i": item_view(uid, x)
+        elif owned(uid, x["id"]): deliver(uid, x)   # avval olgan bo'lsa qayta pul yechilmaydi
+        elif ready: confirm_buy(uid, x["kind"], x["id"], x["name"], 1, x["price"], "")
+        else: send(uid, text("notready"), [to_sec2()])
+    elif d == "buy": buy(uid)
+    else: return False
+    return True
+
+def shop_input(uid, m):
+    kind, *a = state[uid]
+    s = (m.get("text") or "").strip()
+    num = int(s.replace(" ", "")) if re.fullmatch(r"\d[\d ]{0,8}", s) else 0
+    if kind == "starsq":
+        price = get("star_price")
+        if not price or not 50 <= num <= 1000000: send(uid, text("badnum"))
+        else: ask(uid, text("target"), "target", "stars", 0, f"{num} Stars", num, math.ceil(num * price))
+    elif kind == "giftq":
+        x = item(a[0])
+        if not x or not x["mn"] <= num <= 100000: send(uid, text("badnum"))
+        else: ask(uid, text("target"), "target", "gift", x["id"], x["name"], num, x["price"] * num)
+    elif kind == "target":
+        if not re.fullmatch(r"@?[A-Za-z]\w{3,31}", s): send(uid, text("target"))
+        else: confirm_buy(uid, *a, "@" + s.lstrip("@"))
+    elif uid == ADMIN and kind == "starprice":
+        try: price = float(s.replace(" ", "").replace(",", "."))
+        except ValueError: price = 0
+        if not 0 < price < 1e7: send(uid, text("badnum"))
+        else:
+            put("star_price", price); state.pop(uid)
+            send(uid, f"✅ 1 Stars = {price:g} so‘m", back_admin())
+    elif uid == ADMIN and kind == "newitem":
+        if not s: send(uid, "Nomini matn qilib yuboring.")
+        else:
+            iid = q("INSERT INTO items(kind,name,mn) VALUES(?,?,1) RETURNING id", a[0], s[:60])[0]["id"]
+            state.pop(uid); item_admin(iid)
+    elif uid == ADMIN and kind == "edit":
+        iid, field = a
+        if field == "photos":
+            if not m.get("photo"): return send(uid, "Rasm yuboring.") and True
+            x = item(iid)
+            photos = json.loads(x["photos"] or "[]") + [m["photo"][-1]["file_id"]]
+            q("UPDATE items SET photos=? WHERE id=?", json.dumps(photos[-10:]), iid)
+            send(uid, f"🖼 {len(photos[-10:])} ta rasm. Yana yuboring yoki Orqaga bosing.", [[btn("⬅️ Orqaga", "admin", f"a:it:{iid}")]])
+            return True
+        value = None
+        if field == "file": value = m.get("document", {}).get("file_id")
+        elif field in ("price", "mn"): value = num if num or (field == "price" and s == "0") else None
+        elif field == "link": value = s if s.startswith("https://") or s.startswith("http://") else None
+        elif field == "descr" and s: value = to_html(m["text"], m.get("entities", []))
+        elif field == "name" and s:
+            v = button_value(m); value = v["text"]
+            q("UPDATE items SET icon=? WHERE id=?", v.get("icon"), iid)
+        if value is None: send(uid, "⚠️ Noto‘g‘ri, qayta yuboring.")
+        else:
+            q(f"UPDATE items SET {field}=? WHERE id=?", value, iid)
+            state.pop(uid); item_admin(iid)
+    else: return False
+    return True
+
+def item_admin(iid):
+    x = item(iid)
+    if not x: return
+    fields = [("✏️ Nomi", "name"), ("💵 Narxi", "price")]
+    fields += {"course": [("📝 Ma’lumot", "descr"), ("🔗 Havola", "link")],
+               "code": [("📝 Ma’lumot", "descr"), ("🖼 Rasm qo‘shish", "photos"), ("📁 Fayl", "file")],
+               "gift": [("🔢 Minimum", "mn")]}[x["kind"]]
+    s = f"<b>{esc(x['name'])}</b>\n💵 {money(x['price']) if x['price'] is not None else 'narx yo‘q'}"
+    if x["kind"] == "course": s += f"\n🔗 {esc(x['link'] or 'havola yo‘q')}"
+    if x["kind"] == "code": s += f"\n📁 {'fayl bor' if x['file'] else 'fayl yo‘q'}, 🖼 {len(json.loads(x['photos'] or '[]'))} ta rasm"
+    if x["kind"] == "gift": s += f"\n🔢 Minimum: {x['mn']} ta"
+    rows = pairs([btn(t, "admin", f"a:ie:{iid}:{f}") for t, f in fields])
+    if x["kind"] == "code": rows.append([btn("🧹 Rasmlarni tozalash", "admin", f"a:ic:{iid}")])
+    rows.append([btn("🗑 O‘chirish", "admin", f"a:id:{iid}")])
+    send(ADMIN, s, rows + [[btn("⬅️ Orqaga", "admin", "a:il:" + x["kind"])]])
+
+def item_list(kind):
+    rows = [[item_btn(x, "admin", f"a:it:{x['id']}")] for x in q("SELECT * FROM items WHERE kind=? ORDER BY id", kind)]
+    rows.append([btn("➕ Qo‘shish", "admin", "a:in:" + kind)])
+    send(ADMIN, KINDS[kind] + " ro‘yxati:", rows + [[btn("⬅️ Orqaga", "admin", "a:shop")]])
+
+def shop_admin(p):
+    a = p[1]
+    if a == "shop":
+        items = [("⭐ Stars narxi", "a:star"), ("🎓 Kurslar", "a:il:course"), ("💻 Kodlar", "a:il:code"),
+                 ("🎁 Sotuvdagi giftlar", "a:il:gift"), ("💵 Boshqa narxlar", "a:sp"), ("🧾 Sotuvlar tarixi", "a:sales")]
+        send(ADMIN, "📂 <b>Ikkinchi bo‘lim</b>", pairs([btn(t, "admin", d) for t, d in items]) + back_admin())
+    elif a == "star":
+        ask(ADMIN, f"1 Stars narxini yozing (so‘mda). Hozir: {get('star_price') or 'yo‘q'}", "starprice")
+    elif a == "il": item_list(p[2])
+    elif a == "it": item_admin(int(p[2]))
+    elif a == "in": ask(ADMIN, "Yangi mahsulot nomini yozing:", "newitem", p[2])
+    elif a == "ie":
+        hint = {"name": "Nomini yuboring (premium emoji mumkin):", "price": "Narxini yozing (so‘mda):",
+                "mn": "Minimum sonini yozing:", "descr": "Ma’lumot matnini yuboring:", "link": "Havolani yuboring (https://...):",
+                "file": "Kod faylini yuboring (hujjat sifatida):", "photos": "Rasmlarni yuboring:"}
+        ask(ADMIN, hint[p[3]], "edit", int(p[2]), p[3])
+    elif a == "ic":
+        q("UPDATE items SET photos=NULL WHERE id=?", int(p[2])); item_admin(int(p[2]))
+    elif a == "id":
+        x = item(int(p[2]))
+        if x:
+            q("DELETE FROM items WHERE id=?", x["id"]); item_list(x["kind"])
+    elif a == "sales":
+        rows = q("SELECT * FROM sales ORDER BY id DESC LIMIT 25")
+        mark = {"done": "✅", "wait": "⏳", "canceled": "❌"}
+        s = "\n".join(f"{mark[r['status']]} #{r['id']} <code>{r['user']}</code> {esc(r['title'])} ×{r['qty']} — {money(r['cost'])} {r['target']} | {r['date']}" for r in rows)
+        send(ADMIN, s[:3800] or "Bo‘sh", [[btn("⬅️ Orqaga", "admin", "a:shop")]])
+    elif a in ("sd", "sx"):
+        r = one("SELECT * FROM sales WHERE id=?", int(p[2]))
+        if r and q("UPDATE sales SET status=? WHERE id=? AND status='wait'", "done" if a == "sd" else "canceled", r["id"]).rowcount:
+            if a == "sd": send(r["user"], text("delivered", id=r["id"]))
+            else:
+                q("UPDATE users SET bal=bal+? WHERE id=?", r["cost"], r["user"])
+                send(r["user"], text("failed"))
+            send(ADMIN, f"#{r['id']}: " + ("✅ bajarildi" if a == "sd" else "❌ bekor, pul qaytarildi"))
+    else: return False
+    return True
+
 # ---------- Kiritilgan matnlar ----------
+def button_value(m):
+    s = m["text"].strip()
+    e = next((e for e in m.get("entities", []) if e["type"] == "custom_emoji"), None)
+    if not e: return {"text": s[:60]}
+    raw = m["text"].encode("utf-16-le")
+    rest = raw[:e["offset"]*2] + raw[(e["offset"]+e["length"])*2:]
+    return {"text": rest.decode("utf-16-le").strip() or "•", "icon": e["custom_emoji_id"]}
+
 def on_input(uid, m):
+    if shop_input(uid, m): return
     st = state[uid]; kind = st[0]
     s = (m.get("text") or "").strip()
     ents = m.get("entities", [])
@@ -454,12 +688,7 @@ def on_input(uid, m):
         return threading.Thread(target=broadcast, args=(uid, m["message_id"]), daemon=True).start()
     if not s: return send(uid, "Matn yuboring.")
     if kind == "btn":
-        v = {"text": s}
-        e = next((e for e in ents if e["type"] == "custom_emoji"), None)
-        if e:  # premium emoji tugma ikonkasiga aylanadi
-            raw = m["text"].encode("utf-16-le")
-            rest = raw[:e["offset"]*2] + raw[(e["offset"]+e["length"])*2:]
-            v = {"text": rest.decode("utf-16-le").strip() or "•", "icon": e["custom_emoji_id"]}
+        v = button_value(m)
         put("b:" + st[1], v)
     elif kind == "msg":
         lead = len(m["text"]) - len(m["text"].lstrip())
@@ -521,11 +750,14 @@ def place_order(uid):
         send(ADMIN, f"API xatosi #{oid}: {esc(str(r))}")
         return send(uid, text("failed"), [[B("back", "main", "home")]])
     q("UPDATE orders SET ext=? WHERE id=?", str(r["order"]), oid)
+    u = one("SELECT username FROM users WHERE id=?", uid)
+    send(ADMIN, f"🛒 <b>Yangi SMM buyurtma #{oid}</b>\n👤 <code>{uid}</code> @{u['username'] or '-'}\n"
+                f"📦 {esc(sv['name'])}\n🔢 {qty}\n💵 {money(cost)}\n🔗 {esc(link)}")
     send(uid, text("accepted", id=oid), [[B("back", "main", "home")]])
 
 def on_cb(c):
     mid = c.get("message", {}).get("message_id")
-    keep = c["data"].startswith(("a:reply:", "a:amt:", "a:ok:", "a:no:"))
+    keep = c["data"].startswith(("a:reply:", "a:amt:", "a:ok:", "a:no:", "a:sd:", "a:sx:"))
     ctx.cur = None if keep or not mid else (c["from"]["id"], mid)
     try:
         route(c)
@@ -550,7 +782,8 @@ def route(c):
         return
     if not subscribed(uid) or (key and not on(key)): return
     p = d.split(":")
-    if d != "confirm": state.pop(uid, None)
+    if d not in ("confirm", "buy"): state.pop(uid, None)
+    if shop_cb(uid, d, p): return
     if d in ("home", "check"): main_menu(uid)
     elif d == "confirm": place_order(uid)
     elif d == "services":
@@ -587,7 +820,7 @@ def route(c):
     elif d == "back1": main_menu(uid, mid)
     elif d == "sec2":
         prices, items = get("sec2_prices", {}), []
-        for k in SOON2:
+        for k in SEC2:
             if not on(k): continue
             b = B(k, "sec2", k)
             if prices.get(k): b["text"] += " — " + money(prices[k])
@@ -680,6 +913,7 @@ def main():
     global BOT
     threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), Health).serve_forever, daemon=True).start()
     print("baza:", "Supabase" if PG else "SQLite (deployda o'chadi)")
+    seed()
     BOT = tg("getMe")["result"]["username"]
     tg("deleteWebhook")
     try: print("xizmatlar:", sync())
