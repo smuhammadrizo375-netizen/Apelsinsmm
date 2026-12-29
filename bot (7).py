@@ -74,6 +74,339 @@ def now():
     return datetime.now(TZ).strftime("%d.%m.%Y %H:%M")
 
 # ---------- Telegram va SMM API ----------
+# ---------- Tillar: chiqayotgan matn qabul qiluvchining tiliga o'giriladi ----------
+# Har qator: o'zbekcha | ruscha | inglizcha. {x} — o'zgaruvchi qism.
+USER_TR = """
+🍊 <b>Apelsin SMM</b> botiga xush kelibsiz!|🍊 Добро пожаловать в бот <b>Apelsin SMM</b>!|🍊 Welcome to <b>Apelsin SMM</b> bot!
+👇 Kerakli bo‘limni tanlang:|👇 Выберите нужный раздел:|👇 Choose a section:
+Botimiz {x} dizaynda turibdi|Сейчас у бота {x} оформление|The bot is using the {x} theme
+qishgi|зимнее|winter
+bahorgi|весеннее|spring
+yozgi|летнее|summer
+kuzgi|осеннее|autumn
+🛍 Xizmatlar|🛍 Услуги|🛍 Services
+💰 Hisobni to‘ldirish|💰 Пополнить счёт|💰 Top up
+👤 Hisobim|👤 Мой счёт|👤 My account
+📦 Buyurtmalarim|📦 Мои заказы|📦 My orders
+👛 TG Hamyon|👛 TG Кошелёк|👛 TG Wallet
+✅ Isbot kanal|✅ Канал отзывов|✅ Proof channel
+🇺🇿 Uzbek xizmatlar|🇺🇿 Узбекские услуги|🇺🇿 Uzbek services
+🔥 Tekin xizmatlar|🔥 Бесплатные услуги|🔥 Free services
+💳 Karta orqali to‘ldirish|💳 Пополнить картой|💳 Top up by card
+🎁 Gift orqali to‘ldirish|🎁 Пополнить подарком|🎁 Top up with a gift
+📋 Kartani nusxalash|📋 Скопировать карту|📋 Copy card number
+✅ To‘lov qildim|✅ Я оплатил|✅ I have paid
+🎁 Gift tashladim|🎁 Я отправил подарок|🎁 I sent a gift
+✅ Tasdiqlash|✅ Подтвердить|✅ Confirm
+✅ Tekshirish|✅ Проверить|✅ Check
+⬅️ Orqaga|⬅️ Назад|⬅️ Back
+👨‍💻 Admin bilan bog‘lanish|👨‍💻 Связаться с админом|👨‍💻 Contact admin
+2️⃣ 2-bo‘lim|2️⃣ Раздел 2|2️⃣ Section 2
+📢 Kanal sotib olish|📢 Купить канал|📢 Buy a channel
+👥 Guruh sotib olish|👥 Купить группу|👥 Buy a group
+💻 Kod sotib olish|💻 Купить код|💻 Buy code
+🔄 Yangilash|🔄 Обновить|🔄 Refresh
+🎓 Kursga yozilish|🎓 Записаться на курс|🎓 Join a course
+🛒 Sotib olish|🛒 Купить|🛒 Buy
+🚀 Botga o‘tish|🚀 Перейти в бот|🚀 Open the bot
+🔼 Yig‘ish|🔼 Свернуть|🔼 Collapse
+🔽 Yoyish|🔽 Развернуть|🔽 Expand
+✏️ Boshqa miqdor|✏️ Другое количество|✏️ Other amount
+🛍 Platformani tanlang:|🛍 Выберите платформу:|🛍 Choose a platform:
+📂 Bo‘limni tanlang:|📂 Выберите категорию:|📂 Choose a category:
+📋 Xizmatni tanlang:|📋 Выберите услугу:|📋 Choose a service:
+💵 1000 ta: {x}|💵 За 1000: {x}|💵 Per 1000: {x}
+⬇️ Minimal: {x}|⬇️ Минимум: {x}|⬇️ Minimum: {x}
+⬆️ Maksimal: {x}|⬆️ Максимум: {x}|⬆️ Maximum: {x}
+🔗 Havolani yuboring:|🔗 Отправьте ссылку:|🔗 Send the link:
+⏳ Bu xizmatga hali narx qo‘yilmagan.|⏳ Для этой услуги ещё нет цены.|⏳ No price set for this service yet.
+🔢 Miqdorni yozing ({x}):|🔢 Введите количество ({x}):|🔢 Enter the quantity ({x}):
+🔢 {x} ta|🔢 {x} шт.|🔢 {x} pcs
+⚠️ To‘g‘ri son kiriting.|⚠️ Введите правильное число.|⚠️ Enter a valid number.
+❌ Hisobingizda mablag‘ yetarli emas.|❌ Недостаточно средств на счёте.|❌ Not enough balance.
+✅ Buyurtma #{x} qabul qilindi!|✅ Заказ #{x} принят!|✅ Order #{x} accepted!
+‼️❌ Buyurtma ayrim sabablarga ko‘ra bajarilmadi. Pulingiz qaytarildi ✅|‼️❌ Заказ не выполнен по некоторым причинам. Деньги возвращены ✅|‼️❌ The order could not be completed. Your money has been refunded ✅
+Xatolikni tuzatish uchun @vip_rizo bilan bog‘laning 🌐|Чтобы исправить ошибку, свяжитесь с @vip_rizo 🌐|To fix the problem, contact @vip_rizo 🌐
+✍️ Adminga xatoni yozing (rasm ham yuborishingiz mumkin):|✍️ Опишите проблему админу (можно с фото):|✍️ Describe the problem to the admin (photos are fine):
+✅ Xabaringiz adminga yuborildi.|✅ Ваше сообщение отправлено админу.|✅ Your message was sent to the admin.
+2️⃣ Ikkinchi bo‘lim:|2️⃣ Второй раздел:|2️⃣ Second section:
+📦 Buyurtmalaringiz:|📦 Ваши заказы:|📦 Your orders:
+🎓 Kursni tanlang:|🎓 Выберите курс:|🎓 Choose a course:
+💻 Bot kodini tanlang:|💻 Выберите код бота:|💻 Choose bot code:
+✅ Xarid #{x} amalga oshdi!|✅ Покупка #{x} выполнена!|✅ Purchase #{x} completed!
+⏳ Buyurtma #{x} adminga yuborildi.|⏳ Заказ #{x} отправлен админу.|⏳ Order #{x} sent to the admin.
+🎉 Buyurtma #{x} yetkazib berildi!|🎉 Заказ #{x} доставлен!|🎉 Order #{x} delivered!
+🎉 Buyurtma #{x} bajarildi!|🎉 Заказ #{x} выполнен!|🎉 Order #{x} completed!
+⏳ Hali tayyor emas|⏳ Пока не готово|⏳ Not ready yet
+⏳ Hali qo‘shilmagan|⏳ Пока не добавлено|⏳ Not added yet
+💰 Balans: {x}|💰 Баланс: {x}|💰 Balance: {x}
+📭 Buyurtmalar yo‘q.|📭 Заказов нет.|📭 No orders yet.
+💰 To‘lov usulini tanlang:|💰 Выберите способ оплаты:|💰 Choose a payment method:
+💳 Karta raqami:|💳 Номер карты:|💳 Card number:
+Pul o‘tkazib, pastdagi tugmani bosing.|Переведите деньги и нажмите кнопку ниже.|Transfer the money, then press the button below.
+<code>hali kiritilmagan</code>|<code>ещё не указан</code>|<code>not set yet</code>
+🎁 Gift narxlari:|🎁 Цены подарков:|🎁 Gift prices:
+🧸 Ayiqcha — 2500|🧸 Мишка — 2500|🧸 Teddy bear — 2500
+❤️ Yurakcha — 2500|❤️ Сердечко — 2500|❤️ Heart — 2500
+Shu narxlarda giftni @apelsinsmm_relayer ga yuboring.|Отправьте подарок по этим ценам на @apelsinsmm_relayer.|Send the gift at these prices to @apelsinsmm_relayer.
+💵 Miqdor qancha? (so‘mda yozing)|💵 Какая сумма? (в сумах)|💵 How much? (in UZS)
+📸 Skrinshot tashlang:|📸 Отправьте скриншот:|📸 Send a screenshot:
+⏳ So‘rovingiz adminga yuborildi.|⏳ Ваш запрос отправлен админу.|⏳ Your request was sent to the admin.
+✅ Hisobingizga {x} qo‘shildi!|✅ На ваш счёт добавлено {x}!|✅ {x} added to your balance!
+❌ To‘lov rad etildi.|❌ Платёж отклонён.|❌ Payment rejected.
+🔔 Botdan foydalanish uchun kanallarga obuna bo‘ling:|🔔 Подпишитесь на каналы, чтобы пользоваться ботом:|🔔 Subscribe to the channels to use the bot:
+📢 Kanal {x}|📢 Канал {x}|📢 Channel {x}
+🧾 <b>Buyurtma #{x}</b>|🧾 <b>Заказ #{x}</b>|🧾 <b>Order #{x}</b>
+🆔 Xizmat ID: {x}|🆔 ID услуги: {x}|🆔 Service ID: {x}
+🔢 Miqdor: {x}|🔢 Количество: {x}|🔢 Quantity: {x}
+💵 Narx: {x}|💵 Цена: {x}|💵 Price: {x}
+💵 Narxi: {x}|💵 Цена: {x}|💵 Price: {x}
+📅 Sana: {x}|📅 Дата: {x}|📅 Date: {x}
+📊 Holat: <b>{x}</b>|📊 Статус: <b>{x}</b>|📊 Status: <b>{x}</b>
+kutilmoqda|в ожидании|pending
+bajarilmoqda|выполняется|in progress
+tugallangan|завершён|completed
+bekor qilingan|отменён|canceled
+qisman bajarilgan|выполнен частично|partially completed
+bajarilmadi|не выполнен|failed
+tekshirilmoqda|проверяется|being checked
+✅ Yangilandi|✅ Обновлено|✅ Updated
+Holat o‘zgarmagan|Статус не изменился|Status unchanged
+↩️ #{x}: {y} qaytarildi.|↩️ #{x}: возвращено {y}.|↩️ #{x}: {y} refunded.
+"""
+ADMIN_TR = """
+⚙️ <b>Admin panel</b>|⚙️ <b>Админ-панель</b>|⚙️ <b>Admin panel</b>
+⚙️ <b>Admin panel</b> (TEST rejim)|⚙️ <b>Админ-панель</b> (тест)|⚙️ <b>Admin panel</b> (test mode)
+🌐 Til o‘zgartirish|🌐 Сменить язык|🌐 Change language
+🌐 Admin panel tilini tanlang:|🌐 Выберите язык админ-панели:|🌐 Choose the admin panel language:
+🔤 Tugma matnlari|🔤 Тексты кнопок|🔤 Button texts
+📝 Bot xabarlari|📝 Сообщения бота|📝 Bot messages
+💵 Narx qo‘yish|💵 Задать цены|💵 Set prices
+🔄 API’dan yangilash|🔄 Обновить из API|🔄 Sync from API
+📢 Majburiy obuna|📢 Обязательная подписка|📢 Required channels
+🔐 Zayavkali obuna|🔐 Подписка по заявке|🔐 Join-request channels
+🗑 Kanal o‘chirish|🗑 Удалить канал|🗑 Remove channel
+💳 Karta raqami|💳 Номер карты|💳 Card number
+🎁 Gift narxlari|🎁 Цены подарков|🎁 Gift prices
+📨 Xabar yuborish|📨 Рассылка|📨 Broadcast
+🔘 Tugmalar on/off|🔘 Кнопки вкл/выкл|🔘 Buttons on/off
+🧾 Tasdiqlangan pullar|🧾 Подтверждённые платежи|🧾 Approved payments
+📊 Statistika|📊 Статистика|📊 Statistics
+🏆 Eng faol haridor|🏆 Топ покупателей|🏆 Top buyers
+📂 Ikkinchi bo‘lim|📂 Второй раздел|📂 Second section
+📂 <b>Ikkinchi bo‘lim</b>|📂 <b>Второй раздел</b>|📂 <b>Second section</b>
+🎨 Fasl dizayni|🎨 Сезонный дизайн|🎨 Season theme
+🖌 Ranglarni o‘zgartirish|🖌 Изменить цвета|🖌 Change colors
+🎨 Fasl dizaynini tanlang:|🎨 Выберите сезонный дизайн:|🎨 Choose a season theme:
+❄️ Qishgi|❄️ Зимний|❄️ Winter
+🌺 Bahorgi|🌺 Весенний|🌺 Spring
+☀️ Yozgi|☀️ Летний|☀️ Summer
+🍁 Kuzgi|🍁 Осенний|🍁 Autumn
+Dizaynsiz|Без дизайна|No theme
+Qaysi menyu rangi?|Цвет какого меню?|Which menu color?
+🖌 {x} — rangni tanlang:|🖌 {x} — выберите цвет:|🖌 {x} — choose a color:
+Namuna: hozirgi rang|Образец: текущий цвет|Sample: current color
+Asosiy menyu|Главное меню|Main menu
+Platformalar ro‘yxati|Список платформ|Platform list
+Tekin|Бесплатные|Free
+Buyurtmalar|Заказы|Orders
+2-bo‘lim|Раздел 2|Section 2
+Gift oynasi|Окно подарков|Gift screen
+Majburiy obuna|Обязательная подписка|Required channels
+Admin panel|Админ-панель|Admin panel
+🟢 Yashil|🟢 Зелёный|🟢 Green
+🔵 Ko‘k|🔵 Синий|🔵 Blue
+🔴 Qizil|🔴 Красный|🔴 Red
+⚪ Rangsiz|⚪ Без цвета|⚪ No color
+2-bo‘lim narxlari:|Цены раздела 2:|Section 2 prices:
+{x} narxini so‘mda yozing (0 — narxni olib tashlash):|Введите цену «{x}» в сумах (0 — убрать цену):|Enter the price of {x} in UZS (0 removes it):
+Qaysi tugma?|Какая кнопка?|Which button?
+Qaysi xabar?|Какое сообщение?|Which message?
+Yangi tugma matnini yuboring (premium emoji mumkin):|Отправьте новый текст кнопки (можно премиум-эмодзи):|Send the new button text (premium emoji allowed):
+Hozirgi ko‘rinishi:|Как выглядит сейчас:|Current version:
+Yangi matnni yuboring. {qavsdagi} so‘zlarni saqlang:|Отправьте новый текст. Сохраните слова в {скобках}:|Send the new text. Keep the words in {braces}:
+<code>yo‘q</code>|<code>нет</code>|<code>none</code>
+Har qatorga: <code>xizmat_ID narx</code> (1000 tasi, so‘mda)|В каждой строке: <code>ID_услуги цена</code> (за 1000, в сумах)|One per line: <code>service_ID price</code> (per 1000, UZS)
+Masalan:|Например:|Example:
+ID lar xizmat tugmasida ko‘rinadi.|ID видны на кнопках услуг.|IDs are shown on the service buttons.
+✅ API’dan {x} ta xizmat olindi.|✅ Из API получено услуг: {x}.|✅ {x} services loaded from the API.
+❌ API xatosi: {x}|❌ Ошибка API: {x}|❌ API error: {x}
+Botni kanalga admin qiling, so‘ng kanalni yuboring:|Сделайте бота админом канала и отправьте канал:|Make the bot a channel admin, then send the channel:
+@username yoki -100... ID|@username или ID -100...|@username or -100... ID
+O‘chirish uchun bosing:|Нажмите, чтобы удалить:|Tap to remove:
+🗑 O‘chirildi|🗑 Удалено|🗑 Removed
+Botni isbot kanalga admin qiling va @username yuboring:|Сделайте бота админом канала отзывов и отправьте @username:|Make the bot an admin of the proof channel and send @username:
+Karta raqamini yuboring:|Отправьте номер карты:|Send the card number:
+Gift narxlari ro‘yxatini to‘liq yuboring:|Отправьте весь список цен подарков:|Send the full gift price list:
+Hammaga yuboriladigan xabarni yuboring:|Отправьте сообщение для рассылки:|Send the message to broadcast:
+📨 Yuborildi: {x}|📨 Отправлено: {x}|📨 Sent: {x}
+Bosib yoqing / o‘chiring:|Нажмите, чтобы включить / выключить:|Tap to turn on / off:
+Bo‘sh|Пусто|Empty
+📊 Foydalanuvchilar: {x}|📊 Пользователи: {x}|📊 Users: {x}
+📦 Buyurtmalar: {x}|📦 Заказы: {x}|📦 Orders: {x}
+✅ Bajarilgan: {x}|✅ Выполнено: {x}|✅ Completed: {x}
+💰 Tasdiqlangan: {x}|💰 Подтверждено: {x}|💰 Approved: {x}
+🏆 Eng faol haridorlar:|🏆 Топ покупателей:|🏆 Top buyers:
+#{x}: ✅ tasdiqlandi|#{x}: ✅ подтверждено|#{x}: ✅ approved
+#{x}: ❌ rad etildi|#{x}: ❌ отклонено|#{x}: ❌ rejected
+Javobingizni yozing:|Напишите ответ:|Write your reply:
+✅ Javob yuborildi.|✅ Ответ отправлен.|✅ Reply sent.
+❌ Yuborilmadi.|❌ Не отправлено.|❌ Not sent.
+To‘g‘ri summani yozing:|Введите правильную сумму:|Enter the correct amount:
+💰 To‘lov #{x}|💰 Платёж #{x}|💰 Payment #{x}
+To‘lov #{x}: {y}|Платёж #{x}: {y}|Payment #{x}: {y}
+❌ Rad etish|❌ Отклонить|❌ Reject
+✏️ Summani o‘zgartirish|✏️ Изменить сумму|✏️ Change amount
+🆘 Murojaat: {x}|🆘 Обращение: {x}|🆘 Support request: {x}
+✍️ Javob berish|✍️ Ответить|✍️ Reply
+🛒 <b>Yangi sotuv #{x}</b>|🛒 <b>Новая продажа #{x}</b>|🛒 <b>New sale #{x}</b>
+🛒 <b>Yangi SMM buyurtma #{x}</b>|🛒 <b>Новый SMM-заказ #{x}</b>|🛒 <b>New SMM order #{x}</b>
+🎯 Kimga: {x}|🎯 Кому: {x}|🎯 To: {x}
+✅ Bajarildi|✅ Выполнено|✅ Done
+❌ Bekor (pul qaytadi)|❌ Отменить (с возвратом)|❌ Cancel (refund)
+#{x}: ✅ bajarildi|#{x}: ✅ выполнено|#{x}: ✅ done
+#{x}: ❌ bekor, pul qaytarildi|#{x}: ❌ отменено, деньги возвращены|#{x}: ❌ canceled, refunded
+⚠️ #{x}: API javob bermadi, panelda tekshiring. {y}|⚠️ #{x}: API не ответил, проверьте в панели. {y}|⚠️ #{x}: API did not answer, check the panel. {y}
+API xatosi #{x}: {y}|Ошибка API #{x}: {y}|API error #{x}: {y}
+⚠️ Isbot kanalga yuborilmadi: {x}|⚠️ Не отправлено в канал отзывов: {x}|⚠️ Not posted to the proof channel: {x}
+⚠️ @username yoki https://t.me/... yuboring.|⚠️ Отправьте @username или https://t.me/...|⚠️ Send @username or https://t.me/...
+✅ Saqlandi.|✅ Сохранено.|✅ Saved.
+Nomini matn qilib yuboring.|Отправьте название текстом.|Send the name as text.
+Rasm yuboring.|Отправьте фото.|Send a photo.
+🖼 {x} ta rasm. Yana yuboring yoki Orqaga bosing.|🖼 Фото: {x}. Отправьте ещё или нажмите Назад.|🖼 {x} photos. Send more or press Back.
+⚠️ Noto‘g‘ri, qayta yuboring.|⚠️ Неверно, отправьте ещё раз.|⚠️ Invalid, send again.
+Matn yuboring.|Отправьте текст.|Send text.
+❌ Matnda xato, saqlanmadi.|❌ Ошибка в тексте, не сохранено.|❌ Text error, not saved.
+{x} ta xizmatga narx qo‘yildi.|Цены заданы для услуг: {x}.|Price set for {x} services.
+❌ Kanal topilmadi.|❌ Канал не найден.|❌ Channel not found.
+❌ Botni kanalga admin qiling.|❌ Сделайте бота админом канала.|❌ Make the bot a channel admin.
+💵 {x} (narx)|💵 {x}|💵 {x}
+💵 narx yo‘q|💵 цены нет|💵 no price
+havola yo‘q|нет ссылки|no link
+🔗 havola yo‘q|🔗 нет ссылки|🔗 no link
+📁 fayl bor, 🖼 {x} ta rasm|📁 файл есть, фото: {x}|📁 file added, photos: {x}
+📁 fayl yo‘q, 🖼 {x} ta rasm|📁 файла нет, фото: {x}|📁 no file, photos: {x}
+🔢 Minimum: {x} ta|🔢 Минимум: {x} шт.|🔢 Minimum: {x} pcs
+🧹 Rasmlarni tozalash|🧹 Очистить фото|🧹 Clear photos
+🗑 O‘chirish|🗑 Удалить|🗑 Delete
+✏️ Nomi|✏️ Название|✏️ Name
+💵 Narxi|💵 Цена|💵 Price
+📝 Ma’lumot|📝 Описание|📝 Description
+🔗 Havola|🔗 Ссылка|🔗 Link
+🖼 Rasm qo‘shish|🖼 Добавить фото|🖼 Add photo
+📁 Fayl|📁 Файл|📁 File
+🔢 Minimum|🔢 Минимум|🔢 Minimum
+➕ Qo‘shish|➕ Добавить|➕ Add
+{x} ro‘yxati:|Список: {x}|{x} list:
+Kurs|Курс|Course
+Bot kodi|Код бота|Bot code
+⭐ Stars kanali|⭐ Канал Stars|⭐ Stars channel
+🎁 Gift kanali|🎁 Канал подарков|🎁 Gift channel
+🎓 Kurslar|🎓 Курсы|🎓 Courses
+💻 Kodlar|💻 Коды|💻 Codes
+💵 Boshqa narxlar|💵 Другие цены|💵 Other prices
+🧾 Sotuvlar tarixi|🧾 История продаж|🧾 Sales history
+Kanalni yuboring (@username yoki https://t.me/...):|Отправьте канал (@username или https://t.me/...):|Send the channel (@username or https://t.me/...):
+Yangi mahsulot nomini yozing:|Введите название товара:|Enter the new product name:
+Nomini yuboring (premium emoji mumkin):|Отправьте название (можно премиум-эмодзи):|Send the name (premium emoji allowed):
+Narxini yozing (so‘mda):|Введите цену (в сумах):|Enter the price (UZS):
+Minimum sonini yozing:|Введите минимум:|Enter the minimum:
+Ma’lumot matnini yuboring:|Отправьте описание:|Send the description:
+Havolani yuboring (https://...):|Отправьте ссылку (https://...):|Send the link (https://...):
+Kod faylini yuboring (hujjat sifatida):|Отправьте файл кода (как документ):|Send the code file (as a document):
+Rasmlarni yuboring:|Отправьте фото:|Send the photos:
+"""
+
+LANGS = {"uz": "🇺🇿 O‘zbekcha", "ru": "🇷🇺 Русский", "en": "🇬🇧 English"}
+
+def build(src):
+    exact, rules = {}, []
+    for line in src.strip().split("\n"):
+        uz, ru, en = line.split("|")
+        names = re.findall(r"\{([xy])\}", uz)
+        if not names:
+            exact[uz] = {"ru": ru, "en": en}
+        else:
+            rx = re.escape(uz)
+            for n in names:
+                rx = rx.replace("\\{%s\\}" % n, "(?P<%s>.+?)" % n)
+            rules.append((re.compile(rx), {"ru": ru, "en": en}))
+    # aniqroq (uzunroq) qoliplar oldin tekshiriladi
+    rules.sort(key=lambda r: -len(r[0].pattern))
+    return exact, rules
+
+USER_TABLE, ADMIN_TABLE = build(USER_TR), build(ADMIN_TR)
+
+def find(line, lang, table):
+    exact, rules = table
+    if line in exact: return exact[line][lang]
+    for rx, out in rules:
+        m = rx.fullmatch(line)
+        if m:
+            s = out[lang]
+            for k, v in m.groupdict().items():
+                s = s.replace("{%s}" % k, find(v, lang, table) or v)
+            return s
+    return None
+
+def tr(s, plan):
+    """plan: [(jadval, til), ...]"""
+    plan = [(t, l) for t, l in plan if l in ("ru", "en")]
+    if not plan: return s
+    out = []
+    for line in s.split("\n"):
+        mark = line[:2] if line[:2] in ("✅ ", "❌ ") else ""
+        head, sep, tail = line.partition(" — ")
+        for table, lang in plan:
+            new = find(line, lang, table)
+            if new is None and mark:
+                rest = find(line[2:], lang, table)
+                new = mark + rest if rest else None
+            if new is None and sep and find(head, lang, table):
+                new = find(head, lang, table) + sep + tail
+            if new is not None:
+                line = new
+                break
+        out.append(line)
+    money_word = {"ru": "сум", "en": "UZS"}[plan[0][1]]
+    return "\n".join(out).replace("so‘m", money_word)
+
+LANG_CACHE = {}
+
+def lang_of(key):
+    if key not in LANG_CACHE: LANG_CACHE[key] = get(key, "uz")
+    return LANG_CACHE[key]
+
+def set_lang(key, value):
+    put(key, value); LANG_CACHE[key] = value
+
+def plan_for(chat, admin_button=False):
+    user = lang_of(f"lang:{chat}")
+    if chat != ADMIN: return [(USER_TABLE, user)]
+    admin = lang_of("alang")
+    if admin_button: return [(ADMIN_TABLE, admin), (USER_TABLE, admin)]
+    return [(USER_TABLE, user), (ADMIN_TABLE, admin)]
+
+def localize(method, p):
+    if method == "answerCallbackQuery":
+        chat = getattr(ctx, "user", None)
+        return {**p, "text": tr(p["text"], plan_for(chat))} if chat and p.get("text") else p
+    if method not in ("sendMessage", "editMessageText", "sendPhoto", "sendDocument"): return p
+    chat = p.get("chat_id")
+    if not isinstance(chat, int): return p   # isbot kanal o'zbekcha qoladi
+    p = dict(p)
+    for f in ("text", "caption"):
+        if f in p: p[f] = tr(p[f], plan_for(chat))
+    kb = p.get("reply_markup", {}).get("inline_keyboard")
+    if kb:
+        p["reply_markup"] = {"inline_keyboard": [[{**b, "text": tr(b["text"],
+            plan_for(chat, b.get("callback_data", "").startswith("a:")))} for b in row] for row in kb]}
+    return p
+
+def pick_language(uid):
+    send(uid, "🌐 Tilni tanlang / Выберите язык / Choose a language",
+         [[btn(v, "main", "l:" + k)] for k, v in LANGS.items()])
+
 def decorate(method, p):
     """Fasl emojisini xabar va tugmalar oxiriga qo'shadi."""
     if method not in ("sendMessage", "editMessageText"): return p
@@ -86,7 +419,7 @@ def decorate(method, p):
     return p
 
 def tg(method, **p):
-    p = decorate(method, p)
+    p = decorate(method, localize(method, p))
     req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}",
         json.dumps(p).encode(), {"Content-Type": "application/json"})
     try:
@@ -314,7 +647,7 @@ def admin_menu():
              ("📨 Xabar yuborish", "a:cast"), ("🔘 Tugmalar on/off", "a:toggle"),
              ("🧾 Tasdiqlangan pullar", "a:history"), ("📊 Statistika", "a:stats"),
              ("🏆 Eng faol haridor", "a:top"), ("📂 Ikkinchi bo‘lim", "a:shop"),
-             ("🎨 Fasl dizayni", "a:season"), ("🖌 Ranglarni o‘zgartirish", "a:color")]
+             ("🎨 Fasl dizayni", "a:season"), ("🖌 Ranglarni o‘zgartirish", "a:color"), ("🌐 Til o‘zgartirish", "a:lang")]
     send(ADMIN, "⚙️ <b>Admin panel</b>" + (" (TEST rejim)" if TEST else ""),
          pairs([btn(t, "admin", d) for t, d in items]))
 
@@ -339,6 +672,12 @@ def admin_cb(d):
     p = d.split(":")
     a = p[1]
     if shop_admin(p): return
+    if a == "lang":
+        if len(p) > 2 and p[2] in LANGS:
+            set_lang("alang", p[2]); return admin_menu()
+        send(ADMIN, "🌐 Admin panel tilini tanlang:",
+             [[btn(("✅ " if lang_of("alang") == k else "") + v, "admin", "a:lang:" + k)] for k, v in LANGS.items()] + back_admin())
+        return
     if a == "home": admin_menu()
     elif a == "season":
         if len(p) > 2: put("season", p[2])
@@ -743,6 +1082,11 @@ def route(c):
     mid = c.get("message", {}).get("message_id")
     if d in ("nft", "wallet", "proof", "stars", "s_gift", *SOON2):
         return tg("answerCallbackQuery", callback_query_id=c["id"], text="⏳ Hali tayyor emas" if d in (*SOON2, "stars", "s_gift") else re.sub("<[^>]+>", "", text("soon")), show_alert=True)
+    if d.startswith("l:") and d[2:] in LANGS:
+        tg("answerCallbackQuery", callback_query_id=c["id"])
+        set_lang(f"lang:{uid}", d[2:]); state.pop(uid, None)
+        if subscribed(uid): main_menu(uid, mid)
+        return
     if d.startswith("r:"):
         o = one("SELECT * FROM orders WHERE id=? AND user=?", int(d[2:]), uid)
         if o: refresh(o)
@@ -820,6 +1164,7 @@ def handle(u):
     x = u.get("message") or u.get("callback_query")
     if not x: return
     user = x["from"]
+    ctx.user = user["id"]
     chat = x.get("chat") or x.get("message", {}).get("chat", {})
     if chat.get("type") != "private": return
     q("INSERT INTO users(id) VALUES(?) ON CONFLICT DO NOTHING", user["id"])
@@ -828,7 +1173,7 @@ def handle(u):
     uid, s = user["id"], x.get("text", "")
     if s.startswith("/start"):
         state.pop(uid, None)
-        if subscribed(uid): main_menu(uid)
+        pick_language(uid)
     elif s == "/admin" and uid == ADMIN:
         state.pop(uid, None); admin_menu()
     elif uid in state and subscribed(uid): on_input(uid, x)
