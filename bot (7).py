@@ -1173,6 +1173,10 @@ def handle(u):
     uid, s = user["id"], x.get("text", "")
     if s.startswith("/start"):
         state.pop(uid, None)
+        if get(f"lang:{uid}") is None: pick_language(uid)   # faqat birinchi marta
+        elif subscribed(uid): main_menu(uid)
+    elif s.startswith("/lang"):
+        state.pop(uid, None)
         pick_language(uid)
     elif s == "/admin" and uid == ADMIN:
         state.pop(uid, None); admin_menu()
@@ -1240,6 +1244,8 @@ def main():
     seed()
     BOT = tg("getMe")["result"]["username"]
     tg("deleteWebhook")
+    tg("setMyCommands", commands=[{"command": "start", "description": "Menyu"},
+                                  {"command": "lang", "description": "Til / Язык / Language"}])
     try: print("xizmatlar:", sync())
     except Exception as e: print("sync:", e)
     threading.Thread(target=watcher, daemon=True).start()
