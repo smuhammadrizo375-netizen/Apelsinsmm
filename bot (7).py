@@ -445,14 +445,6 @@ def shop_menu(uid, kind):
     rows = [[item_btn(x, "sec2", f"i:{x['id']}")] for x in q("SELECT * FROM items WHERE kind=? ORDER BY id", kind)]
     send(uid, text("shop_" + kind), rows + [to_sec2()])
 
-def stars_menu(uid, more=False):
-    price = get("star_price")
-    if not price: return send(uid, text("noprice"), [to_sec2()])
-    nums = STARS + STARS_MORE if more else STARS
-    rows = pairs([btn(f"⭐ {n} — {money(math.ceil(n * price))}", "sec2", f"sa:{n}") for n in nums])
-    rows.append([B("collapse" if more else "expand", "sec2", "stars" if more else "sm"), B("other", "sec2", "so")])
-    send(uid, text("shop_stars"), rows + [to_sec2()])
-
 def owned(uid, iid):
     return one("SELECT 1 AS x FROM sales WHERE user=? AND item=? AND status='done'", uid, iid)
 
@@ -491,27 +483,20 @@ def buy(uid):
         q("UPDATE users SET bal=bal+? WHERE id=?", cost, uid)
         return send(uid, text("failed"), [to_sec2()])
     send(uid, text("bought" if auto else "queued", id=sid), [to_sec2()])
+    if auto: proof(uid, title, cost, now())
     u = one("SELECT username FROM users WHERE id=?", uid)
     send(ADMIN, f"🛒 <b>Yangi sotuv #{sid}</b>\n👤 <code>{uid}</code> @{u['username'] or '-'}\n📦 {esc(title)}\n"
                 f"🔢 {qty}\n💵 {money(cost)}" + (f"\n🎯 Kimga: {esc(target)}" if target else ""),
          None if auto else [[btn("✅ Bajarildi", "admin", f"a:sd:{sid}"), btn("❌ Bekor (pul qaytadi)", "admin", f"a:sx:{sid}")]])
 
 def shop_cb(uid, d, p):
-    if d in ("s_gift", "course", "s_code"):
-        shop_menu(uid, {"s_gift": "gift", "course": "course", "s_code": "code"}[d])
-    elif d == "stars": stars_menu(uid)
-    elif d == "sm": stars_menu(uid, True)
-    elif d == "so" and on("stars"): ask(uid, text("starsq"), "starsq")
-    elif p[0] == "sa" and on("stars") and get("star_price"):
-        n = int(p[1])
-        ask(uid, text("target"), "target", "stars", 0, f"{n} Stars", n, math.ceil(n * get("star_price")))
+    if d in ("course", "s_code"):
+        shop_menu(uid, {"course": "course", "s_code": "code"}[d])
     elif p[0] in ("i", "bi"):
         x = item(int(p[1]))
-        if not x or not on(MENU_KEY[x["kind"]]): return True
+        if not x or x["kind"] == "gift" or not on(MENU_KEY[x["kind"]]): return True
         ready = x["price"] is not None and (x["kind"] != "course" or x["link"]) and (x["kind"] != "code" or x["file"])
-        if x["kind"] == "gift":
-            if ready: ask(uid, text("giftq", min=x["mn"]), "giftq", x["id"])
-        elif p[0] == "i": item_view(uid, x)
+        if p[0] == "i": item_view(uid, x)
         elif owned(uid, x["id"]): deliver(uid, x)   # avval olgan bo'lsa qayta pul yechilmaydi
         elif ready: confirm_buy(uid, x["kind"], x["id"], x["name"], 1, x["price"], "")
         else: send(uid, text("notready"), [to_sec2()])
@@ -523,24 +508,11 @@ def shop_input(uid, m):
     kind, *a = state[uid]
     s = (m.get("text") or "").strip()
     num = int(s.replace(" ", "")) if re.fullmatch(r"\d[\d ]{0,8}", s) else 0
-    if kind == "starsq":
-        price = get("star_price")
-        if not price or not 50 <= num <= 1000000: send(uid, text("badnum"))
-        else: ask(uid, text("target"), "target", "stars", 0, f"{num} Stars", num, math.ceil(num * price))
-    elif kind == "giftq":
-        x = item(a[0])
-        if not x or not x["mn"] <= num <= 100000: send(uid, text("badnum"))
-        else: ask(uid, text("target"), "target", "gift", x["id"], x["name"], num, x["price"] * num)
-    elif kind == "target":
-        if not re.fullmatch(r"@?[A-Za-z]\w{3,31}", s): send(uid, text("target"))
-        else: confirm_buy(uid, *a, "@" + s.lstrip("@"))
-    elif uid == ADMIN and kind == "starprice":
-        try: price = float(s.replace(" ", "").replace(",", "."))
-        except ValueError: price = 0
-        if not 0 < price < 1e7: send(uid, text("badnum"))
+    if kind == "chlink" and uid == ADMIN:
+        if not re.fullmatch(r"(https://t\.me/|@)[\w+/-]{4,}", s): send(uid, "⚠️ @username yoki https://t.me/... yuboring.")
         else:
-            put("star_price", price); state.pop(uid)
-            send(uid, f"✅ 1 Stars = {price:g} so‘m", back_admin())
+            put("ch:" + a[0], "https://t.me/" + s[1:] if s.startswith("@") else s); state.pop(uid)
+            send(uid, "✅ Saqlandi.", back_admin())
     elif uid == ADMIN and kind == "newitem":
         if not s: send(uid, "Nomini matn qilib yuboring.")
         else:
@@ -594,11 +566,10 @@ def item_list(kind):
 def shop_admin(p):
     a = p[1]
     if a == "shop":
-        items = [("⭐ Stars narxi", "a:star"), ("🎓 Kurslar", "a:il:course"), ("💻 Kodlar", "a:il:code"),
-                 ("🎁 Sotuvdagi giftlar", "a:il:gift"), ("💵 Boshqa narxlar", "a:sp"), ("🧾 Sotuvlar tarixi", "a:sales")]
+        items = [("⭐ Stars kanali", "a:ch:stars"), ("🎓 Kurslar", "a:il:course"), ("💻 Kodlar", "a:il:code"),
+                 ("🎁 Gift kanali", "a:ch:s_gift"), ("💵 Boshqa narxlar", "a:sp"), ("🧾 Sotuvlar tarixi", "a:sales")]
         send(ADMIN, "📂 <b>Ikkinchi bo‘lim</b>", pairs([btn(t, "admin", d) for t, d in items]) + back_admin())
-    elif a == "star":
-        ask(ADMIN, f"1 Stars narxini yozing (so‘mda). Hozir: {get('star_price') or 'yo‘q'}", "starprice")
+    elif a == "ch": ask(ADMIN, "Kanalni yuboring (@username yoki https://t.me/...):", "chlink", p[2])
     elif a == "il": item_list(p[2])
     elif a == "it": item_admin(int(p[2]))
     elif a == "in": ask(ADMIN, "Yangi mahsulot nomini yozing:", "newitem", p[2])
@@ -621,7 +592,9 @@ def shop_admin(p):
     elif a in ("sd", "sx"):
         r = one("SELECT * FROM sales WHERE id=?", int(p[2]))
         if r and q("UPDATE sales SET status=? WHERE id=? AND status='wait'", "done" if a == "sd" else "canceled", r["id"]).rowcount:
-            if a == "sd": send(r["user"], text("delivered", id=r["id"]))
+            if a == "sd":
+                send(r["user"], text("delivered", id=r["id"]))
+                proof(r["user"], f"{r['title']} — {r['qty']} ta", r["cost"], r["date"])
             else:
                 q("UPDATE users SET bal=bal+? WHERE id=?", r["cost"], r["user"])
                 send(r["user"], text("failed"))
@@ -768,8 +741,8 @@ def route(c):
     uid, d = c["from"]["id"], c["data"]
     key = d if d in BTN else None
     mid = c.get("message", {}).get("message_id")
-    if d in ("nft", "wallet", "proof", *SOON2):
-        return tg("answerCallbackQuery", callback_query_id=c["id"], text="⏳ Hali tayyor emas" if d in SOON2 else re.sub("<[^>]+>", "", text("soon")), show_alert=True)
+    if d in ("nft", "wallet", "proof", "stars", "s_gift", *SOON2):
+        return tg("answerCallbackQuery", callback_query_id=c["id"], text="⏳ Hali tayyor emas" if d in (*SOON2, "stars", "s_gift") else re.sub("<[^>]+>", "", text("soon")), show_alert=True)
     if d.startswith("r:"):
         o = one("SELECT * FROM orders WHERE id=? AND user=?", int(d[2:]), uid)
         if o: refresh(o)
@@ -822,7 +795,8 @@ def route(c):
         prices, items = get("sec2_prices", {}), []
         for k in SEC2:
             if not on(k): continue
-            b = B(k, "sec2", k)
+            link = get("ch:" + k) if k in ("stars", "s_gift") else None
+            b = B(k, "sec2", url=link) if link else B(k, "sec2", k)
             if prices.get(k): b["text"] += " — " + money(prices[k])
             items.append(b)
         show(uid, text("sec2"), pairs(items) + [[B("back", "sec2", "back1")]], mid)
@@ -860,14 +834,19 @@ def handle(u):
     elif uid in state and subscribed(uid): on_input(uid, x)
 
 # ---------- Holatni tekshirish va isbot kanal ----------
-def post_proof(o):
+def proof(uid, order, cost, date, note=""):
     chat = get("proof_chat")
     if not chat: return
-    u = one("SELECT username FROM users WHERE id=?", o["user"])
-    who = "@" + u["username"] if u["username"] else "ID " + str(o["user"])[:4] + "***"
-    s = text("proof", user=who, order=esc(f"{o['name']} — {o['qty']} ta"), price=money(o["cost"]), date=o["date"])
-    if o["ext"] == "TEST": s = "🧪 <b>TEST buyurtma</b>\n" + s
-    send(chat, s, [[B("gobot", "main", url=f"https://t.me/{BOT}?start=proof")]])
+    u = one("SELECT username FROM users WHERE id=?", uid)
+    who = "@" + u["username"] if u["username"] else "ID " + str(uid)[:4] + "***"
+    r = send(chat, note + text("proof", user=who, order=esc(order), price=money(cost), date=date),
+             [[B("gobot", "main", url=f"https://t.me/{BOT}?start=proof")]])
+    if not r.get("ok"):
+        send(ADMIN, f"⚠️ Isbot kanalga yuborilmadi: {esc(r.get('description', ''))}")
+
+def post_proof(o):
+    proof(o["user"], f"{o['name']} — {o['qty']} ta", o["cost"], o["date"],
+          "🧪 <b>TEST buyurtma</b>\n" if o["ext"] == "TEST" else "")
 
 def watcher():
     while True:
